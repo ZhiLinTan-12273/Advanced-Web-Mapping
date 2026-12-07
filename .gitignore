@@ -1,5 +1,14 @@
 .env
+.env.*
+!.env.example
+*.pem
+*.pyc
 __pycache__/
-*.py[cod]
-staticfiles/
 .DS_Store
+mobile/node_modules/
+mobile/platforms/
+static_collected/
+staticfiles/
+*.zip
+allcode.txt
+.vscode/

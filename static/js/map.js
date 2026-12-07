@@ -1,288 +1,963 @@
-const map = L.map('map').setView([53.3498, -6.2603], 13);
+document.addEventListener("DOMContentLoaded", () => {
+    const DUBLIN_CENTER = [53.3498, -6.2603];
+    const INITIAL_ZOOM = 13;
 
-// insert open street map
-L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-    maxZoom: 19,
-    minZoom: 2,
-    attribution: '&copy; OpenStreetMap contributors'
-}).addTo(map);
+    let currentUnit = "C"; // 'C' or 'F'
+    let allPlaces = [];
+    let basePlacesPool = [];
+    let currentDisplayedPlaces = [];
+    let weatherCache = {};
+    let allDistricts = [];
+    let districtLayerMap = {};
+    let lastDrawnLayer = null;
+    let isDrawing = false;
 
-// 
-let districtLayer = L.geoJSON(null, {
-    style: { color: "#e67e22", weight: 3, opacity: 0.9, fillColor: "#f39c12", fillOpacity: 0.15 }
-}).addTo(map);
-
-let placeLayer = L.layerGroup().addTo(map); // for place
-let radiusCircle = null; //for record 1.5 km 
-
-let rawDistrictsData = []; //store district for temporary
-let rawPlacesData = [];//place
-let markersMap = {}; // store market, took by lab 4
-
-// default place on map
-let currentCenter = { name: "The Spire", lat: 53.3498, lng: -6.2603 };
-
-// setting center
-function setCenter(name, lat, lng) {
-    currentCenter = { name: name, lat: lat, lng: lng };
-    document.getElementById('selectedInfo').innerHTML = `<b>Target:</b> ${name}<br><b>Lat/Lng:</b> ${lat.toFixed(4)}, ${lng.toFixed(4)}`;
-}
-
-function addPlaceMarker(id, lat, lng, name, category, rating, address, districtName, distanceKm = null) {
-    let popupContent = `
-        <div style="min-width: 170px;">
-            <h4 style="margin: 0 0 4px 0; color: #2c3e50;">${name}</h4>
-            <p style="margin: 2px 0; font-size: 12px;"><b>District:</b> ${districtName || 'Dublin'}</p>
-            <p style="margin: 2px 0; font-size: 12px;"><b>Category:</b> ${category}</p>
-            <p style="margin: 2px 0; font-size: 12px;"><b>Rating:</b> ⭐ ${rating}</p>
-            <p style="margin: 2px 0; font-size: 12px;"><b>Address:</b> ${address || '-'}</p>
-    `;
-    if (distanceKm !== null) {
-        popupContent += `<p style="margin: 2px 0; font-size: 12px; color: #e74c3c;"><b>Distance:</b> ${distanceKm} km</p>`;
-    }
-    popupContent += `
-            <button style="margin-top: 6px; width: 100%; padding: 4px; font-size: 11px; background-color: #3498db;" onclick="setCenter('${name.replace(/'/g, "\\'")}', ${lat}, ${lng})">
-                Select as Search Center
-            </button>
-        </div>
-    `;
-    const marker = L.marker([lat, lng]).bindPopup(popupContent);
-    placeLayer.addLayer(marker);
-    if (id) markersMap[id] = marker;
-} //in the end show the detail of place. like category, rating n so on
-
-//  from Lab 4 goToCity 
-function goToPlace(lat, lng, id) {
-    map.setView([lat, lng], 16);
-    if (markersMap[id]) {
-        markersMap[id].openPopup();
-    }
-}
-
-function matchCategory(catStr, filter) {
-    if (filter === 'all') return true;
-    return catStr === filter;
-}
-
-function applyFilters() {
-    // step1 ,clear all of the places, district and radius(circle)
-    placeLayer.clearLayers();
-    districtLayer.clearLayers();
-    markersMap = {};
-    if (radiusCircle) { map.removeLayer(radiusCircle); radiusCircle = null; }
-
-    const query = document.getElementById('searchInput').value.trim().toLowerCase();
-    const selectedDistrict = document.getElementById('districtFilter').value;
-    const selectedCategory = document.getElementById('categoryFilter').value;
-    const resultsDiv = document.getElementById('searchResults');
-
-    if (selectedDistrict !== 'none') {
-        const selectDistrict = rawDistrictsData.find(d => d.properties.name === selectedDistrict);
-        if (selectDistrict) {
-            districtLayer.addData(selectDistrict);
-            if (districtLayer.getBounds().isValid()) {
-                //pan and zoom the map viewport to fit the selected zone.
-                map.fitBounds(districtLayer.getBounds(), { padding: [25, 25] }); 
-            }
-        }
-    }
-
-    const filteredPlaces = rawPlacesData.filter(f => {
-        const p = f.properties;
-        const placeDistrict = p.district || p.district_name;
-
-        const matchKeyword = !query || 
-            (p.name && p.name.toLowerCase().includes(query)) ||
-            (p.address && p.address.toLowerCase().includes(query));
-            
-        const matchCat = matchCategory(p.category, selectedCategory);
-        
-        const matchDist = (selectedDistrict === 'none') || (placeDistrict === selectedDistrict);
-
-        return matchKeyword && matchCat && matchDist;
-    });
-
-    filteredPlaces.forEach(f => {
-        const c = f.geometry.coordinates;
-        const p = f.properties;
-        addPlaceMarker(f.id || p.id, c[1], c[0], p.name, p.category, p.rating, p.address, p.district || p.district_name);
-    });
-
-    if (query.length > 0) {
-        if (filteredPlaces.length === 0) {
-            resultsDiv.innerHTML = '<div style="padding: 6px; color: #999; font-size: 12px;">No matching places found</div>';
-        } else {
-            resultsDiv.innerHTML = filteredPlaces.slice(0, 5).map(f => {
-                const c = f.geometry.coordinates;
-                const p = f.properties;
-                return `
-                    <div class="search-item" onclick="goToPlace(${c[1]}, ${c[0]}, '${f.id || p.id}')">
-                        <b>${p.name}</b> <span style="color:#888;">(${p.category})</span>
-                    </div>
-                `;
-            }).join('');
-        }
-    } else {
-        resultsDiv.innerHTML = '';
-    }
-
-    document.getElementById('status').innerText = `Showing ${filteredPlaces.length} places on map.`;
-}
-
-// reset map
-function resetAll() {
-    document.getElementById('searchInput').value = '';
-    document.getElementById('districtFilter').value = 'none';
-    document.getElementById('categoryFilter').value = 'all';
-    document.getElementById('searchResults').innerHTML = '';
-    map.setView([53.3498, -6.2603], 13); 
-    applyFilters();
-}
-
-function searchAroundSelected() {
-    placeLayer.clearLayers();
-    districtLayer.clearLayers();
-    markersMap = {};
-    if (radiusCircle) map.removeLayer(radiusCircle);
-
-    radiusCircle = L.circle([currentCenter.lat, currentCenter.lng], {
-        radius: 1500,
-        color: '#e74c3c',
-        fillColor: '#e74c3c',
-        fillOpacity: 0.1
+    // 1. Initialize Leaflet Map
+    const map = L.map("map").setView(DUBLIN_CENTER, INITIAL_ZOOM);
+    L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+        attribution: "&copy; OpenStreetMap contributors",
+        maxZoom: 19,
     }).addTo(map);
 
-    map.setView([currentCenter.lat, currentCenter.lng], 14);
-    document.getElementById('status').innerText = `Searching 1.5 km around ${currentCenter.name}...`;
+    const districtsLayer = L.layerGroup();
+    const placesLayer = L.layerGroup().addTo(map);
+    const searchOverlayLayer = L.layerGroup().addTo(map);
+    const drawnItems = new L.FeatureGroup().addTo(map);
 
-    fetch('/api/places/radius/', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-            lat : currentCenter.lat,
-            lng : currentCenter.lng,
-            radius_km : 1.5
-        })
-    })
-    .then(res => res.json())
-    .then(data => {
-        data.places.forEach(item => {
-            addPlaceMarker(
-                item.id, item.coordinates.lat, item.coordinates.lng,
-                item.name, item.category, item.rating, item.address, item.district, item.distance_km
-            );
+    // 2. Lab 9: Leaflet.draw Polygon & Rectangle Controls
+    const drawControl = new L.Control.Draw({
+        draw: {
+            polygon: {
+                allowIntersection: false,
+                shapeOptions: { color: "#2563eb", fillOpacity: 0.2, weight: 3 },
+            },
+            rectangle: {
+                shapeOptions: { color: "#059669", fillOpacity: 0.2, weight: 3 },
+            },
+            circle: false,
+            marker: false,
+            polyline: false,
+            circlemarker: false,
+        },
+        edit: {
+            featureGroup: drawnItems,
+            remove: true,
+        },
+    });
+    map.addControl(drawControl);
+
+    map.on(L.Draw.Event.DRAWSTART, () => {
+        isDrawing = true;
+    });
+
+    map.on(L.Draw.Event.DRAWSTOP, () => {
+        setTimeout(() => {
+            isDrawing = false;
+        }, 120);
+    });
+
+    map.on(L.Draw.Event.CREATED, (e) => {
+        drawnItems.clearLayers();
+        drawnItems.addLayer(e.layer);
+        lastDrawnLayer = e.layer;
+        const saveBox = document.getElementById("saveAreaBox");
+        if (saveBox) {
+            saveBox.classList.remove("d-none");
+            const input = document.getElementById("newAreaName");
+            if (input) input.focus();
+        }
+        runPolygonSearch(e.layer);
+    });
+
+    map.on(L.Draw.Event.EDITED, (e) => {
+        e.layers.eachLayer((layer) => {
+            lastDrawnLayer = layer;
+            runPolygonSearch(layer);
         });
-        document.getElementById('status').innerText = `Found ${data.total_found} places within 1.5 km of ${currentCenter.name}.`;
-    });
-}
-
-map.on('click', function(e) { //to create a new place on map(user input data)
-    const lat = e.latlng.lat;
-    const lng = e.latlng.lng;
-
-    let districtOptionsHtml = `<option value="">Auto-Detect / General Dublin</option>`;
-    rawDistrictsData.forEach(d => {
-        districtOptionsHtml += `<option value="${d.properties.name}">${d.properties.name} (${d.properties.code})</option>`;
     });
 
-    const formHtml = `
-        <div class="form-popup">
-            <h4 style="margin: 0 0 6px 0; color: #2c3e50;">Add New Place</h4>
-            <label>Place Name:</label>
-            <input type="text" id="newPlaceName" placeholder="e.g. Dublin Castle" />
-            
-            <label>District:</label>
-            <select id="newPlaceDistrict">
-                ${districtOptionsHtml}
-            </select>
+    map.on(L.Draw.Event.DELETED, () => {
+        resetToAllPlaces();
+    });
 
-            <label>Category:</label>
-            <select id="newPlaceCategory">
-                <option value="restaurant">Restaurant / Pub</option>
-                <option value="shopping">Shopping / Market</option>
-                <option value="park">Park / Outdoors</option>
-                <option value="museum">Museum</option>
-                <option value="attraction">Attraction / Culture</option>
-                <option value="monument">Monument / Landmark</option>
-                <option value="transport">Transport</option>
-                <option value="education">Education / Campus</option>
-            </select>
+    // Common Radius Search Function: The same logic applies regardless 
+    // of whether the point is on a blank map or within a region polygon.
+    //click the map and POST /places/within-radius/ to places_within_radius (view.py)
+    async function handleRadiusSearchAt(lat, lng) {
+        if (isDrawing) return;
 
-            <button onclick="submitNewPlace(${lat}, ${lng})">Save to PostGIS</button>
-            <button style="margin-top: 4px; background: #95a5a6;" onclick="setCenter('Custom Pin', ${lat}, ${lng}); map.closePopup();">Set as Search Center</button>
-        </div>
-    `;
+        // reset the district before to make sure the map is clear
+        const distSelect = document.getElementById("districtFilter");
+        if (distSelect && distSelect.value !== "all") {
+            distSelect.value = "all";
+        }
+        if (map.hasLayer(districtsLayer)) {
+            map.removeLayer(districtsLayer);
+        }
 
-    L.popup().setLatLng([lat, lng]).setContent(formHtml).openOn(map);
-});
+        const latInput = document.getElementById("placeLat");
+        const lngInput = document.getElementById("placeLng");
+        if (latInput && lngInput) {
+            latInput.value = lat.toFixed(6);
+            lngInput.value = lng.toFixed(6);
+        }
 
-window.submitNewPlace = function(lat, lng) {
-    const name = document.getElementById('newPlaceName').value.trim();
-    const category = document.getElementById('newPlaceCategory').value;
-    const district = document.getElementById('newPlaceDistrict').value;
+        const radiusInput = document.getElementById("radiusInput");
+        const radiusKm = radiusInput ? (parseFloat(radiusInput.value) || 1.5) : 1.5;
 
-    if (!name) {
-        alert("Please enter a place name.");
-        return;
+        searchOverlayLayer.clearLayers();
+        L.circle([lat, lng], {
+            radius: radiusKm * 1000,
+            color: "#0ea5e9",
+            fillColor: "#38bdf8",
+            fillOpacity: 0.16,
+            weight: 2,
+        }).addTo(searchOverlayLayer);
+
+        try {
+            const t0 = performance.now();
+            const res = await fetch("/api/places/within-radius/", {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                    "X-CSRFToken": window.APP_CONFIG.csrfToken,
+                },
+                body: JSON.stringify({ lat, lng, radius_km: radiusKm }),
+            });
+            const data = await res.json();
+            const elapsed = Math.round(performance.now() - t0);
+            document.getElementById("statArea").textContent = `${radiusKm} km`;
+            document.getElementById("statTime").textContent = `${elapsed} ms`;
+            basePlacesPool = data.places || [];
+            renderPlaces(basePlacesPool, `Within ${radiusKm} km (${data.total_found || 0})`);
+        } catch (err) {
+            console.error("Radius search failed:", err);
+        }
     }
 
-    fetch('/api/places/create/', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-            name: name,
-            category: category,
-            district_name: district,
-            latitude: lat,
-            longitude: lng
-        })
-    })
-    .then(res => {
-        if (!res.ok) throw new Error("Failed");
-        return res.json();
-    })
-    .then(data => {
-        map.closePopup();
-        alert(`"${name}" saved successfully!`);
-        loadAllPlaces();
-    })
-    .catch(err => alert("Error saving to database."));
-};
+    // 3. Load Districts GeoJSON & Places GeoJSON
+    // fill in the administrative district drop-down menu and save all the locations 
+    // to `allPlaces`—this will be used for offline searches and filtering later on.
+    async function loadInitialMapData() {
+        try {
+            const [distRes, placeRes] = await Promise.all([
+                fetch("/api/districts/geojson/"),
+                fetch("/api/places/geojson/"),
+            ]);
+            const distData = await distRes.json();
+            const placeData = await placeRes.json();
 
+            const distGeoJson = distData.features ? distData : (distData.results || { type: "FeatureCollection", features: [] });
+            const placeGeoJson = placeData.features ? placeData : (placeData.results || { type: "FeatureCollection", features: [] });
 
-function initData() {
-    fetch('/api/districts/geojson/')
-        .then(res => res.json())
-        .then(data => {
-            rawDistrictsData = data.features || [];
-            const districtSelect = document.getElementById('districtFilter');
-            
-            rawDistrictsData.forEach(dist => {
-                const p = dist.properties;
-                const opt = document.createElement('option');
-                opt.value = p.name;
-                opt.textContent = `${p.name} (${p.code})`;
-                districtSelect.appendChild(opt);
+            districtsLayer.clearLayers();
+            districtLayerMap = {};
+            allDistricts = distGeoJson.features || [];
+
+            const distSelect = document.getElementById("districtFilter");
+            if (distSelect) {
+                distSelect.innerHTML = `<option value="all">All Areas</option>`;
+                const sorted = [...allDistricts].sort((a, b) =>
+                    (a.properties.name || "").localeCompare(b.properties.name || "", undefined, { numeric: true })
+                );
+                sorted.forEach((f) => {
+                    const name = f.properties.name;
+                    if (name) {
+                        const opt = document.createElement("option");
+                        opt.value = name;
+                        opt.textContent = name;
+                        distSelect.appendChild(opt);
+                    }
+                });
+            }
+
+            L.geoJSON(distGeoJson, {
+                style: {
+                    color: "#2563eb",
+                    weight: 2.5,
+                    fillColor: "#3b82f6",
+                    fillOpacity: 0.14,
+                },
+                onEachFeature: (feature, layer) => {
+                    const p = feature.properties;
+                    districtLayerMap[p.name] = layer;
+                    layer.bindTooltip(`${p.code || ""}: ${p.name}`, { sticky: true });
+                    layer.on("click", async (e) => {
+                        if (isDrawing) return;
+                        if (e && e.latlng) {
+                            await handleRadiusSearchAt(e.latlng.lat, e.latlng.lng);
+                        }
+                    });
+                },
+            }).addTo(districtsLayer);
+
+            allPlaces = (placeGeoJson.features || []).map((f) => ({
+                id: f.id || f.properties.id,
+                name: f.properties.name,
+                category: f.properties.category,
+                address: f.properties.address,
+                rating: f.properties.rating,
+                district: f.properties.district_name || f.properties.district || "Dublin",
+                coordinates: {
+                    lat: f.geometry.coordinates[1],
+                    lng: f.geometry.coordinates[0],
+                },
+            }));
+
+            basePlacesPool = [...allPlaces];
+            renderPlaces(basePlacesPool, "All Dublin Places");
+        } catch (err) {
+            console.error("Failed to load GeoJSON data:", err);
+        }
+    }
+
+    // fliterring the district and find the area user selected. (without using backend)
+    function filterByDistrict(districtName) {
+        searchOverlayLayer.clearLayers();
+        drawnItems.clearLayers();
+        lastDrawnLayer = null;
+        const saveBox = document.getElementById("saveAreaBox");
+        if (saveBox) saveBox.classList.add("d-none");
+
+        document.getElementById("statArea").textContent = "-";
+        document.getElementById("statTime").textContent = "-";
+
+        districtsLayer.eachLayer((lyr) => {
+            districtsLayer.removeLayer(lyr);
+        });
+
+        if (!districtName || districtName === "all") {
+            if (map.hasLayer(districtsLayer)) {
+                map.removeLayer(districtsLayer);
+            }
+            map.setView(DUBLIN_CENTER, INITIAL_ZOOM);
+            basePlacesPool = [...allPlaces];
+            renderPlaces(basePlacesPool, "All Dublin Places");
+            return;
+        }
+
+        const targetLayer = districtLayerMap[districtName];
+        if (targetLayer) {
+            targetLayer.setStyle({ color: "#2563eb", weight: 3, fillColor: "#3b82f6", fillOpacity: 0.16 });
+            districtsLayer.addLayer(targetLayer);
+            if (!map.hasLayer(districtsLayer)) {
+                districtsLayer.addTo(map);
+            }
+            map.fitBounds(targetLayer.getBounds(), { padding: [30, 30] });
+        }
+
+        const matched = allPlaces.filter((p) => p.district === districtName);
+        basePlacesPool = matched;
+        renderPlaces(basePlacesPool, `${districtName}`);
+    }
+
+    // 4. Render Markers & Sidebar Cards
+    function renderPlaces(places, labelText) {
+        const category = document.getElementById("categoryFilter").value;
+        const filtered = category === "all"
+            ? places
+            : places.filter((p) => p.category === category);
+
+        currentDisplayedPlaces = filtered;
+        placesLayer.clearLayers();
+
+        const listEl = document.getElementById("placesResultsList");
+        document.getElementById("resultsLabel").textContent = labelText;
+        document.getElementById("statCount").textContent = filtered.length;
+
+        if (filtered.length > 0) {
+            const avg = filtered.reduce((acc, p) => acc + (parseFloat(p.rating) || 0), 0) / filtered.length;
+            document.getElementById("statRating").textContent = avg.toFixed(1);
+        } else {
+            document.getElementById("statRating").textContent = "-";
+        }
+
+        if (filtered.length === 0) {
+            listEl.innerHTML = `<div class="alert alert-light text-center text-muted small">No places match this filter/area.</div>`;
+            return;
+        }
+
+        listEl.innerHTML = "";
+        filtered.forEach((place) => {
+            const marker = L.marker([place.coordinates.lat, place.coordinates.lng]).addTo(placesLayer);
+            marker.bindPopup(() => buildPopupElement(place));
+            marker.on("popupopen", () => fetchAndRenderWeather(place.id));
+
+            const card = document.createElement("div");
+            card.className = "card place-card border-0 shadow-sm mb-2";
+            card.innerHTML = `
+                <div class="card-body py-2 px-3">
+                    <div class="d-flex justify-content-between align-items-start">
+                        <div>
+                            <h6 class="fw-bold mb-0 text-dark">${place.name}</h6>
+                            <small class="text-muted">${place.district || "Dublin"} · <span class="text-capitalize">${place.category}</span></small>
+                        </div>
+                        <span class="badge bg-warning text-dark">★ ${place.rating}</span>
+                    </div>
+                    <div class="small text-secondary mt-1">${place.address || ""}</div>
+                    ${place.distance_km !== undefined ? `<div class="badge bg-info text-dark mt-1">${place.distance_km} km away</div>` : ""}
+                    ${window.APP_CONFIG.canEditPlaces ? `
+                        <div class="mt-2 d-flex gap-1">
+                            <button class="btn btn-outline-primary btn-xs py-0 px-2 small btn-edit-place" data-id="${place.id}">Edit</button>
+                            <button class="btn btn-outline-danger btn-xs py-0 px-2 small btn-delete-place" data-id="${place.id}">Delete</button>
+                        </div>
+                    ` : ""}
+                </div>
+            `;
+
+            card.addEventListener("click", (e) => {
+                if (e.target.classList.contains("btn-edit-place")) {
+                    e.stopPropagation();
+                    populateEditorForm(place);
+                    return;
+                }
+                if (e.target.classList.contains("btn-delete-place")) {
+                    e.stopPropagation();
+                    deletePlace(place.id, place.name);
+                    return;
+                }
+                map.setView([place.coordinates.lat, place.coordinates.lng], 16);
+                marker.openPopup();
             });
 
-            loadAllPlaces();
-        })
-        .catch(err => console.error("Error loading districts:", err));
-}
+            listEl.appendChild(card);
+        });
+    }
 
-function loadAllPlaces() {
-    fetch('/api/places/geojson/')
-        .then(res => res.json())
-        .then(data => {
-            rawPlacesData = data.features || [];
-            applyFilters();
-        })
-        .catch(err => console.error("Error loading places:", err));
-}
+    // 5. Lab 7: Live Weather Popup + °C/°F Toggle
+    function formatTemp(tempC) {
+        if (tempC === null || tempC === undefined) return "N/A";
+        if (currentUnit === "F") {
+            return `${((tempC * 9) / 5 + 32).toFixed(1)} °F`;
+        }
+        return `${Number(tempC).toFixed(1)} °C`;
+    }
 
-document.addEventListener('DOMContentLoaded', function() {
-    initData();
-    document.getElementById('searchInput').addEventListener('input', applyFilters);
-    document.getElementById('districtFilter').addEventListener('change', applyFilters);
-    document.getElementById('categoryFilter').addEventListener('change', applyFilters);
+    function buildPopupElement(place) {
+        const container = document.createElement("div");
+        container.style.minWidth = "230px";
+        container.innerHTML = `
+            <h6 class="fw-bold mb-1">${place.name}</h6>
+            <div class="small text-muted mb-1">${place.address || "Dublin"} · ★ ${place.rating}</div>
+            <div id="weather-box-${place.id}" class="weather-box small">
+                <span class="spinner-border spinner-border-sm text-primary me-1"></span>Loading live weather...
+            </div>
+            ${window.APP_CONFIG.isAuthenticated ? `
+                <hr class="my-2">
+                <form class="review-form" data-place-id="${place.id}">
+                    <div class="input-group input-group-sm">
+                        <select class="form-select review-rating" style="max-width: 70px;">
+                            <option value="5">5 ★</option>
+                            <option value="4">4 ★</option>
+                            <option value="3">3 ★</option>
+                            <option value="2">2 ★</option>
+                            <option value="1">1 ★</option>
+                        </select>
+                        <input type="text" class="form-control review-comment" placeholder="Quick review...">
+                        <button class="btn btn-primary" type="submit">Post</button>
+                    </div>
+                </form>
+            ` : `<div class="small text-muted mt-2"><a href="/accounts/login/">Login</a> to rate or review.</div>`}
+        `;
+
+        // Buffer search around this place (distance comes from the Spatial Analysis card).
+        const bufferBtn = document.createElement("button");
+        bufferBtn.type = "button";
+        bufferBtn.className = "btn btn-sm btn-outline-danger w-100 mt-2";
+        bufferBtn.textContent = "Search within buffer distance";
+        bufferBtn.addEventListener("click", () => runBuffer({ place_id: place.id }));
+        container.appendChild(bufferBtn);
+
+        const form = container.querySelector(".review-form");
+        if (form) {
+            form.addEventListener("submit", async (e) => {
+                e.preventDefault();
+                const rating = form.querySelector(".review-rating").value;
+                const comment = form.querySelector(".review-comment").value;
+                const res = await fetch(`/api/places/${place.id}/reviews/`, {
+                    method: "POST",
+                    headers: {
+                        "Content-Type": "application/json",
+                        "X-CSRFToken": window.APP_CONFIG.csrfToken,
+                    },
+                    body: JSON.stringify({ rating, comment }),
+                });
+                if (res.ok) {
+                    const updated = await res.json();
+                    place.rating = updated.new_rating;
+                    alert("Review submitted! New rating: " + updated.new_rating);
+                    loadInitialMapData();
+                }
+            });
+        }
+        return container;
+    }
+
+    async function fetchAndRenderWeather(placeId) {
+        const box = document.getElementById(`weather-box-${placeId}`);
+        if (!box) return;
+
+        if (weatherCache[placeId]) {
+            renderWeatherHtml(box, weatherCache[placeId]);
+            return;
+        }
+
+        try {
+            const res = await fetch(`/api/places/${placeId}/weather/`);
+            const data = await res.json();
+            if (!res.ok) {
+                box.innerHTML = `<span class="text-danger">${data.error || "Weather unavailable"}</span>`;
+                return;
+            }
+            weatherCache[placeId] = data;
+            renderWeatherHtml(box, data);
+        } catch {
+            box.innerHTML = `<span class="text-muted">Offline: Weather cached data unavailable</span>`;
+        }
+    }
+
+    //weather part (show the tempature and some information after click the place)
+    function renderWeatherHtml(box, w) {
+        box.innerHTML = `
+            <div class="d-flex justify-content-between align-items-center">
+                <strong>${formatTemp(w.temperature)}</strong>
+                <span>${w.description || "Clear"}</span>
+            </div>
+            <div class="text-muted mt-1" style="font-size: 0.78rem;">
+                Feels like ${formatTemp(w.feels_like)} · Humidity ${w.humidity}% · Wind ${w.wind_speed} m/s
+            </div>
+        `;
+    }
+
+    // 6. Lab 9: PostGIS Polygon Spatial Query
+    // to draw the polygon
+    async function runPolygonSearch(layer) {
+        const coordinates = layer.toGeoJSON().geometry.coordinates[0];
+        try {
+            const res = await fetch("/api/places/polygon-search/", {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                    "X-CSRFToken": window.APP_CONFIG.csrfToken,
+                },
+                body: JSON.stringify({ coordinates }),
+            });
+            const data = await res.json();
+            if (data.status === "success") {
+                document.getElementById("statArea").textContent = data.polygon_area_km2 ? `${data.polygon_area_km2} km²` : "-";
+                document.getElementById("statTime").textContent = `${data.query_time_ms} ms`;
+                basePlacesPool = data.places || [];
+                renderPlaces(basePlacesPool, `Polygon Search (${data.places_found})`);
+            }
+        } catch (err) {
+            console.error("Polygon search failed:", err);
+        }
+    }
+
+    // 7. Map Click: Radius Search
+    map.on("click", async (e) => {
+        if (isDrawing || !e || !e.latlng) return;
+        await handleRadiusSearchAt(e.latlng.lat, e.latlng.lng);
+    });
+
+    // 8. Lab 10: Editor Create / Update / Delete Place
+    // update will be PUT and create will be POST
+    const editorForm = document.getElementById("placeEditorForm");
+    if (editorForm) {
+        editorForm.addEventListener("submit", async (e) => {
+            e.preventDefault();
+            const editId = document.getElementById("editPlaceId").value;
+            const payload = {
+                name: document.getElementById("placeName").value,
+                category: document.getElementById("placeCategory").value,
+                rating: (parseFloat(document.getElementById("placeRating").value) || 4.0),
+                address: document.getElementById("placeAddress").value || "Dublin, Ireland",
+                latitude: parseFloat(document.getElementById("placeLat").value),
+                longitude: parseFloat(document.getElementById("placeLng").value),
+            };
+
+            const url = editId ? `/api/places/${editId}/edit/` : "/api/places/create/";
+            const method = editId ? "PUT" : "POST";
+
+            const res = await fetch(url, {
+                method,
+                headers: {
+                    "Content-Type": "application/json",
+                    "X-CSRFToken": window.APP_CONFIG.csrfToken,
+                },
+                body: JSON.stringify(payload),
+            });
+
+            if (res.ok) {
+                resetEditorForm();
+                await loadInitialMapData();
+                alert(editId ? "Place updated!" : "New place added to PostGIS!");
+            } else {
+                const err = await res.json();
+                alert("Error: " + JSON.stringify(err));
+            }
+        });
+
+        document.getElementById("btnCancelEdit").addEventListener("click", resetEditorForm);
+    }
+
+    function populateEditorForm(place) {
+        document.getElementById("editPlaceId").value = place.id;
+        document.getElementById("placeName").value = place.name;
+        document.getElementById("placeCategory").value = place.category;
+        document.getElementById("placeRating").value = place.rating;
+        document.getElementById("placeAddress").value = place.address || "";
+        document.getElementById("placeLat").value = place.coordinates.lat;
+        document.getElementById("placeLng").value = place.coordinates.lng;
+        document.getElementById("btnSavePlace").innerHTML = `<i class="fas fa-check me-1"></i>Update Place`;
+        document.getElementById("btnCancelEdit").classList.remove("d-none");
+    }
+
+    function resetEditorForm() {
+        if (!editorForm) return;
+        editorForm.reset();
+        document.getElementById("editPlaceId").value = "";
+        document.getElementById("btnSavePlace").innerHTML = `<i class="fas fa-save me-1"></i>Save Place`;
+        document.getElementById("btnCancelEdit").classList.add("d-none");
+    }
+
+    //delete part
+    async function deletePlace(placeId, placeName) {
+        if (!confirm(`Delete "${placeName}" from Dublin Explorer?`)) return;
+        const res = await fetch(`/api/places/${placeId}/edit/`, {
+            method: "DELETE",
+            headers: {
+                "X-CSRFToken": window.APP_CONFIG.csrfToken,
+            },
+        });
+        if (res.ok) {
+            await loadInitialMapData();
+        } else {
+            alert("Failed to delete place.");
+        }
+    }
+
+    // 9. Save Drawn Polygon / Rectangle as New Area (District)
+    const btnSaveDrawnArea = document.getElementById("btnSaveDrawnArea");
+    if (btnSaveDrawnArea) {
+        btnSaveDrawnArea.addEventListener("click", async () => {
+            if (!lastDrawnLayer) {
+                alert("Please draw a polygon or rectangle on the map first.");
+                return;
+            }
+            const nameInput = document.getElementById("newAreaName");
+            const areaName = nameInput ? nameInput.value.trim() : "";
+            if (!areaName) {
+                alert("Please enter a name for the new area (e.g., Bray).");
+                return;
+            }
+
+            const coordinates = lastDrawnLayer.toGeoJSON().geometry.coordinates[0];
+            const res = await fetch("/api/districts/create/", {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                    "X-CSRFToken": window.APP_CONFIG.csrfToken,
+                },
+                body: JSON.stringify({ name: areaName, coordinates }),
+            });
+
+            if (res.ok) {
+                const data = await res.json();
+                if (nameInput) nameInput.value = "";
+                drawnItems.clearLayers();
+                lastDrawnLayer = null;
+                const saveBox = document.getElementById("saveAreaBox");
+                if (saveBox) saveBox.classList.add("d-none");
+
+                await loadInitialMapData();
+                const distSelect = document.getElementById("districtFilter");
+                if (distSelect) distSelect.value = data.name;
+                filterByDistrict(data.name);
+                alert(`Area "${data.name}" saved to PostGIS!`);
+            } else {
+                const err = await res.json();
+                alert("Failed to save area: " + (err.error || JSON.stringify(err)));
+            }
+        });
+    }
+
+    // 10. Lab 9: Export CSV & Reset Controls
+    document.getElementById("btnExportCsv").addEventListener("click", () => {
+        if (!currentDisplayedPlaces.length) {
+            alert("No places to export.");
+            return;
+        }
+        const headers = ["ID", "Name", "Category", "District", "Rating", "Address", "Latitude", "Longitude"];
+        const rows = [headers.join(",")];
+        currentDisplayedPlaces.forEach((p) => {
+            rows.push([
+                p.id,
+                `"${(p.name || "").replace(/"/g, '""')}"`,
+                p.category,
+                `"${p.district || ""}"`,
+                p.rating,
+                `"${(p.address || "").replace(/"/g, '""')}"`,
+                p.coordinates.lat,
+                p.coordinates.lng,
+            ].join(","));
+        });
+        const blob = new Blob([rows.join("\n")], { type: "text/csv;charset=utf-8;" });
+        const link = document.createElement("a");
+        link.href = URL.createObjectURL(blob);
+        link.download = `dublin_places_${new Date().toISOString().slice(0, 10)}.csv`;
+        link.click();
+    });
+
+    //reset part 
+    function resetToAllPlaces() {
+        drawnItems.clearLayers();
+        searchOverlayLayer.clearLayers();
+        lastDrawnLayer = null;
+        const saveBox = document.getElementById("saveAreaBox");
+        if (saveBox) saveBox.classList.add("d-none");
+
+        document.getElementById("statArea").textContent = "-";
+        document.getElementById("statTime").textContent = "-";
+        document.getElementById("categoryFilter").value = "all";
+        const distSelect = document.getElementById("districtFilter");
+        if (distSelect) distSelect.value = "all";
+
+        districtsLayer.eachLayer((lyr) => {
+            districtsLayer.removeLayer(lyr);
+        });
+        if (map.hasLayer(districtsLayer)) {
+            map.removeLayer(districtsLayer);
+        }
+
+        map.setView(DUBLIN_CENTER, INITIAL_ZOOM);
+        basePlacesPool = [...allPlaces];
+        renderPlaces(basePlacesPool, "All Dublin Places");
+    }
+
+    // ---- CA1 feedback: PostGIS buffer + intersection analysis ----
+    // Mobile sends its API token; the web page sends the session's CSRF token.
+    function analysisHeaders() {
+        const headers = { "Content-Type": "application/json" };
+        if (typeof authHeaders === "function") {
+            Object.assign(headers, authHeaders());
+        } else {
+            headers["X-CSRFToken"] = window.APP_CONFIG.csrfToken;
+        }
+        return headers;
+    }
+
+    async function postAnalysis(path, payload) {
+        const res = await fetch(path, {
+            method: "POST",
+            headers: analysisHeaders(),
+            body: JSON.stringify(payload),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+            throw new Error(data.error || data.message || `Request failed (HTTP ${res.status}).`);
+        }
+        return data;
+    }
+
+    function showAnalysisMessage(text, isError) {
+        const box = document.getElementById("analysisResult");
+        if (!box) return;
+        const note = document.createElement("div");
+        note.className = isError ? "small text-danger" : "small text-muted";
+        note.textContent = text;
+        box.replaceChildren(note);
+    }
+
+    // Buffer a place ({place_id}) or a district ({district_code}) and list what lies inside.
+    async function runBuffer(source) {
+        const distanceKm = parseFloat(document.getElementById("bufferDistance").value);
+        if (!Number.isFinite(distanceKm) || distanceKm < 0.1 || distanceKm > 50) {
+            showAnalysisMessage("Enter a buffer distance between 0.1 and 50 km.", true);
+            return;
+        }
+        try {
+            const data = await postAnalysis("/api/analysis/buffer/", { ...source, distance_m: Math.round(distanceKm * 1000) });
+            searchOverlayLayer.clearLayers();
+            const ring = L.geoJSON(data.buffer, {
+                style: { color: "#dc2626", weight: 2, fillColor: "#f87171", fillOpacity: 0.15 },
+            }).addTo(searchOverlayLayer);
+            map.fitBounds(ring.getBounds(), { padding: [30, 30] });
+
+            document.getElementById("statArea").textContent = `${data.buffer_area_km2} km²`;
+            document.getElementById("statTime").textContent = `${data.query_time_ms} ms`;
+            basePlacesPool = data.places;
+            renderPlaces(basePlacesPool, `Within ${distanceKm} km of ${data.source.name} (${data.total_found})`);
+
+            const outside = data.places.filter((p) => p.inside_source === false).length;
+            showAnalysisMessage(
+                data.source.type === "district"
+                    ? `${data.total_found} places: ${data.total_found - outside} inside the district, ${outside} in the ${distanceKm} km ring around it.`
+                    : `${data.total_found} places within ${distanceKm} km of ${data.source.name}.`,
+                false
+            );
+        } catch (err) {
+            showAnalysisMessage(err.message, true);
+        }
+    }
+
+    document.getElementById("btnBufferDistrict").addEventListener("click", () => {
+        const select = document.getElementById("districtFilter");
+        const feature = allDistricts.find((f) => f.properties.name === select.value);
+        if (!feature) {
+            showAnalysisMessage("Pick a district in the filter above first.", true);
+            return;
+        }
+        runBuffer({ district_code: feature.properties.code });
+    });
+
+    // Text search with suggestions: name, address or district.
+    // Offline it filters the cached places instead of asking the server.
+    const placeSearchInput = document.getElementById("placeSearch");
+    const suggestionBox = document.getElementById("placeSuggestions");
+    let placeSearchTimer = null;
+    let suggestionItems = [];
+    let activeSuggestion = -1;
+
+    //user searching the place 
+    //it will get the place information from backend (view.py), GET /places/search/
+    async function findPlaces(term) {
+        try {
+            const res = await fetch(`/api/places/search/?q=${encodeURIComponent(term)}`);
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+            return data.places;
+        } catch (err) {
+            const needle = term.toLowerCase();
+            return allPlaces.filter((p) =>
+                [p.name, p.address, p.district].some((v) => (v || "").toLowerCase().includes(needle))
+            );
+        }
+    }
+
+    function hideSuggestions() {
+        suggestionBox.classList.add("d-none");
+        suggestionBox.replaceChildren();
+        placeSearchInput.setAttribute("aria-expanded", "false");
+        suggestionItems = [];
+        activeSuggestion = -1;
+    }
+
+    function highlightSuggestion(index) {
+        suggestionItems.forEach((el, i) => el.classList.toggle("active", i === index));
+        activeSuggestion = index;
+    }
+
+    function showSuggestions(places) {
+        suggestionBox.replaceChildren();
+        suggestionItems = [];
+        activeSuggestion = -1;
+        if (!places.length) {
+            const none = document.createElement("div");
+            none.className = "list-group-item small text-muted";
+            none.textContent = "No matching places";
+            suggestionBox.appendChild(none);
+        }
+        places.slice(0, 8).forEach((place) => {
+            const item = document.createElement("button");
+            item.type = "button";
+            item.className = "list-group-item list-group-item-action py-1";
+            item.setAttribute("role", "option");
+            const name = document.createElement("div");
+            name.className = "small fw-semibold";
+            name.textContent = place.name;
+            const detail = document.createElement("div");
+            detail.className = "small text-muted";
+            detail.textContent = [place.district, place.category].filter(Boolean).join(" · ");
+            item.append(name, detail);
+            // mousedown (not click) so it runs before the input loses focus
+            item.addEventListener("mousedown", (e) => {
+                e.preventDefault();
+                chooseSuggestion(place);
+            });
+            suggestionBox.appendChild(item);
+            suggestionItems.push(item);
+            item.place = place;
+        });
+        suggestionBox.classList.remove("d-none");
+        placeSearchInput.setAttribute("aria-expanded", "true");
+    }
+
+    function chooseSuggestion(place) {
+        placeSearchInput.value = place.name;
+        hideSuggestions();
+        searchOverlayLayer.clearLayers();
+        basePlacesPool = [place];
+        renderPlaces(basePlacesPool, `Search "${place.name}" (1)`);
+        map.setView([place.coordinates.lat, place.coordinates.lng], 16);
+        placesLayer.eachLayer((marker) => marker.openPopup && marker.openPopup());
+    }
+
+    async function showAllMatches() {
+        const term = placeSearchInput.value.trim();
+        hideSuggestions();
+        if (!term) {
+            searchOverlayLayer.clearLayers();
+            basePlacesPool = [...allPlaces];
+            renderPlaces(basePlacesPool, "All Dublin Places");
+            return;
+        }
+        const places = await findPlaces(term);
+        searchOverlayLayer.clearLayers();
+        basePlacesPool = places;
+        renderPlaces(basePlacesPool, `Search "${term}" (${places.length})`);
+        if (places.length) {
+            map.fitBounds(L.latLngBounds(places.map((p) => [p.coordinates.lat, p.coordinates.lng])), { padding: [40, 40], maxZoom: 15 });
+        }
+    }
+
+    placeSearchInput.addEventListener("input", () => {
+        clearTimeout(placeSearchTimer);
+        const term = placeSearchInput.value.trim();
+        if (!term) {
+            showAllMatches();
+            return;
+        }
+        placeSearchTimer = setTimeout(async () => showSuggestions(await findPlaces(term)), 250);
+    });
+
+    placeSearchInput.addEventListener("keydown", (e) => {
+        if (e.key === "ArrowDown" && suggestionItems.length) {
+            e.preventDefault();
+            highlightSuggestion((activeSuggestion + 1) % suggestionItems.length);
+        } else if (e.key === "ArrowUp" && suggestionItems.length) {
+            e.preventDefault();
+            highlightSuggestion((activeSuggestion - 1 + suggestionItems.length) % suggestionItems.length);
+        } else if (e.key === "Enter") {
+            e.preventDefault();
+            if (activeSuggestion >= 0) chooseSuggestion(suggestionItems[activeSuggestion].place);
+            else showAllMatches();
+        } else if (e.key === "Escape") {
+            hideSuggestions();
+        }
+    });
+
+    placeSearchInput.addEventListener("blur", () => setTimeout(hideSuggestions, 150));
+
+    document.getElementById("btnResetMap").addEventListener("click", () => {
+        placeSearchInput.value = "";
+        hideSuggestions();
+    });
+
+    // Bounding-box search: everything inside the rectangle the map is showing right now.
+    document.getElementById("btnBboxView").addEventListener("click", async () => {
+        const bounds = map.getBounds();
+        const category = document.getElementById("categoryFilter").value;
+        try {
+            const data = await postAnalysis("/api/places/bbox/", {
+                min_lng: bounds.getWest(),
+                min_lat: bounds.getSouth(),
+                max_lng: bounds.getEast(),
+                max_lat: bounds.getNorth(),
+                category,
+            });
+            searchOverlayLayer.clearLayers();
+            L.rectangle(bounds, { color: "#6c757d", weight: 2, fillOpacity: 0.05 }).addTo(searchOverlayLayer);
+            document.getElementById("statArea").textContent = `${data.bbox_area_km2} km²`;
+            document.getElementById("statTime").textContent = `${data.query_time_ms} ms`;
+            basePlacesPool = data.places;
+            renderPlaces(basePlacesPool, `In map view (${data.total_found})`);
+            showAnalysisMessage(`${data.total_found} places inside the visible area.`, false);
+        } catch (err) {
+            showAnalysisMessage(err.message, true);
+        }
+    });
+
+    // Which districts does the drawn polygon/rectangle overlap, and how much of each?
+    document.getElementById("btnIntersectDrawn").addEventListener("click", async () => {
+        if (!lastDrawnLayer) {
+            showAnalysisMessage("Draw an area on the map first.", true);
+            return;
+        }
+        try {
+            const coordinates = lastDrawnLayer.toGeoJSON().geometry.coordinates[0];
+            const data = await postAnalysis("/api/analysis/intersecting-districts/", { coordinates });
+            const box = document.getElementById("analysisResult");
+            if (data.districts_found === 0) {
+                showAnalysisMessage("The drawn area does not overlap any district.", false);
+                return;
+            }
+            const list = document.createElement("ul");
+            list.className = "list-group list-group-flush small";
+            data.districts.forEach((d) => {
+                const row = document.createElement("li");
+                row.className = "list-group-item d-flex justify-content-between align-items-center px-0 py-1";
+                const label = document.createElement("span");
+                label.textContent = `${d.name} · ${d.overlap_km2} km²`;
+                const badge = document.createElement("span");
+                badge.className = "badge bg-primary";
+                badge.textContent = `${d.percent_of_district_covered}%`;
+                row.append(label, badge);
+                list.appendChild(row);
+            });
+            const title = document.createElement("div");
+            title.className = "small fw-semibold mb-1";
+            title.textContent = `Drawn area (${data.query_polygon_km2} km²) overlaps:`;
+            box.replaceChildren(title, list);
+        } catch (err) {
+            showAnalysisMessage(err.message, true);
+        }
+    });
+
+
+    document.getElementById("btnResetMap").addEventListener("click", () => {
+        const box = document.getElementById("analysisResult");
+        if (box) box.replaceChildren();
+    });
+
+    document.getElementById("btnResetMap").addEventListener("click", resetToAllPlaces);
+
+    const distFilterEl = document.getElementById("districtFilter");
+    if (distFilterEl) {
+        distFilterEl.addEventListener("change", (e) => {
+            filterByDistrict(e.target.value);
+        });
+    }
+
+    document.getElementById("categoryFilter").addEventListener("change", () => {
+        renderPlaces(basePlacesPool, document.getElementById("resultsLabel").textContent);
+    });
+
+    // Temperature Unit Toggle Buttons
+    document.getElementById("btnCelsius").addEventListener("click", () => {
+        currentUnit = "C";
+        document.getElementById("btnCelsius").className = "btn btn-info fw-bold";
+        document.getElementById("btnFahrenheit").className = "btn btn-outline-light";
+        map.closePopup();
+    });
+
+    document.getElementById("btnFahrenheit").addEventListener("click", () => {
+        currentUnit = "F";
+        document.getElementById("btnFahrenheit").className = "btn btn-info fw-bold";
+        document.getElementById("btnCelsius").className = "btn btn-outline-light";
+        map.closePopup();
+    });
+
+    // 11. Lab 12: PWA Service Worker & Online/Offline Indicator
+    // show on the top bar (red is offline and green is online, focus)
+    // static/sw.js
+    const netBadge = document.getElementById("networkBadge");
+    function updateOnlineStatus() {
+        if (navigator.onLine) {
+            netBadge.className = "badge bg-success";
+            netBadge.innerHTML = `<i class="fas fa-wifi me-1"></i>Online`;
+        } else {
+            netBadge.className = "badge bg-danger";
+            netBadge.innerHTML = `<i class="fas fa-plane me-1"></i>Offline (Cached)`;
+        }
+    }
+    window.addEventListener("online", updateOnlineStatus);
+    window.addEventListener("offline", updateOnlineStatus);
+
+    if ("serviceWorker" in navigator) {
+        navigator.serviceWorker.register("/static/sw.js").catch(() => {});
+    }
+    
+    //open the website (GET /districts|places/geojson/) from view.py (backend)
+    loadInitialMapData();
 });

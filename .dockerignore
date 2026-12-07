@@ -1,0 +1,16 @@
+.env
+.env.*
+!.env.example
+__pycache__/
+*.pyc
+.DS_Store
+.venv/
+venv/
+mobile/node_modules/
+mobile/platforms/
+mobile/plugins/
+.backup_before_revert/
+all_code.txt
+patch_*.py
+analytics_mobile.html
+.git

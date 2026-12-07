@@ -1,0 +1,190 @@
+/* Dublin Explorer CA2 — Cordova / mobile styles */
+body {
+    background-color: #f8fafc;
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    color: #334155;
+    -webkit-font-smoothing: antialiased;
+}
+
+.navbar {
+    background: #0f172a;
+}
+
+.stat-box {
+    background: #ffffff;
+    border: 1px solid #e2e8f0;
+    border-radius: 10px;
+    padding: 10px;
+}
+
+.place-card {
+    transition: transform 0.15s ease, box-shadow 0.15s ease;
+    cursor: pointer;
+    border-radius: 10px;
+}
+
+.place-card:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 6px 14px rgba(0, 0, 0, 0.08);
+}
+
+.weather-box {
+    background: linear-gradient(135deg, #e0f2fe 0%, #f0f9ff 100%);
+    border-radius: 8px;
+    padding: 8px 10px;
+    margin-top: 8px;
+    border: 1px solid #bae6fd;
+}
+
+/* Page frame: navbar on top, map fills the rest */
+.app-body {
+    height: 100vh;
+    height: 100dvh;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+}
+
+.app-body .navbar {
+    flex: 0 0 auto;
+}
+
+.app-main {
+    flex: 1 1 auto;
+    min-height: 0;
+    position: relative;
+}
+
+#map {
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 0;
+}
+
+.near-me-btn {
+    position: absolute;
+    top: 12px;
+    right: 12px;
+    z-index: 1001;
+}
+
+/* Tool panel */
+.side-panel {
+    position: absolute;
+    z-index: 1000;
+    background: #ffffff;
+    box-shadow: 0 -2px 18px rgba(15, 23, 42, 0.18);
+}
+
+.panel-handle {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 12px 16px;
+    border: 0;
+    background: transparent;
+    font-size: 0.92rem;
+    font-weight: 600;
+    color: #0f172a;
+}
+
+.panel-body {
+    padding: 0 16px 16px;
+    max-height: 52vh;
+    max-height: 52dvh;
+    overflow-y: auto;
+}
+
+.side-panel.collapsed .panel-body {
+    display: none;
+}
+
+.panel-body::-webkit-scrollbar {
+    width: 5px;
+}
+.panel-body::-webkit-scrollbar-thumb {
+    background: #cbd5e1;
+    border-radius: 10px;
+}
+
+/* Plain underlined tabs */
+.panel-tabs {
+    border-bottom: 1px solid #e2e8f0;
+    flex-wrap: nowrap;
+}
+
+.panel-tabs .nav-link {
+    border: 0;
+    border-bottom: 2px solid transparent;
+    border-radius: 0;
+    background: transparent;
+    color: #64748b;
+    font-size: 0.88rem;
+    padding: 6px 12px;
+    margin-bottom: -1px;
+}
+
+.panel-tabs .nav-link.active {
+    color: #0f172a;
+    border-bottom-color: #0d6efd;
+    font-weight: 600;
+}
+
+/* Phone: bottom sheet */
+@media (max-width: 767.98px) {
+    .navbar {
+        padding: 6px 10px !important;
+    }
+
+    .navbar .container-fluid {
+        padding: 0;
+        gap: 4px;
+        justify-content: space-between;
+    }
+
+    .navbar-brand {
+        font-size: 0.95rem;
+        margin-right: 0;
+    }
+
+    .navbar .d-flex.align-items-center {
+        gap: 5px !important;
+        flex-wrap: nowrap !important;
+        width: 100%;
+        justify-content: space-between;
+        margin-top: 2px;
+    }
+
+    .navbar .btn-sm,
+    .navbar .badge {
+        font-size: 0.72rem !important;
+        padding: 3px 7px !important;
+    }
+
+    .side-panel {
+        left: 0;
+        right: 0;
+        bottom: 0;
+        border-radius: 16px 16px 0 0;
+        padding-bottom: env(safe-area-inset-bottom);
+    }
+}
+
+/* Wider screens (desktop browser preview): floating panel on the right */
+@media (min-width: 768px) {
+    .side-panel {
+        top: 56px;
+        right: 12px;
+        width: 380px;
+        border-radius: 14px;
+        box-shadow: 0 8px 28px rgba(15, 23, 42, 0.22);
+    }
+
+    .panel-body {
+        max-height: calc(100vh - 220px);
+    }
+}

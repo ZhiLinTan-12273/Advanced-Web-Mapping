@@ -4,73 +4,275 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Dublin Cultural Heritage & Urban Exploration Map</title>
-    
-    <!-- Leaflet CSS -->
+    <title>Dublin Explorer — Advanced Spatial Map</title>
+    <link rel="manifest" href="{% static 'manifest.json' %}">
+    <meta name="theme-color" content="#0d6efd">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
-    
-    <!-- Custom CSS -->
-    <link rel="stylesheet" href="{% static 'css/styles.css' %}?v=2.0">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet.draw/1.0.4/leaflet.draw.css" />
+    <link rel="stylesheet" href="{% static 'css/styles.css' %}?v=20261206_layout">
 </head>
-<body>
+<body class="bg-light app-body">
+    <!-- Top Navbar -->
+    <nav class="navbar navbar-expand-lg navbar-dark bg-dark shadow-sm px-3 py-2">
+        <div class="container-fluid">
+            <a class="navbar-brand fw-bold d-flex align-items-center gap-2" href="/">
+                <i class="fas fa-map-marked-alt text-info"></i>
+                <span>Dublin Explorer</span>
+            </a>
 
-    <div id="sidebar">
-        <div class="brand-header">
-            <h2>Dublin Exploration</h2>
-            <p>Cultural Heritage & Spatial Analysis</p>
-        </div>
+            <div class="d-flex align-items-center gap-2 flex-wrap">
+                <a href="{% url 'analytics' %}" class="btn btn-sm btn-outline-light">Analytics</a>
 
-        <button class="admin-btn" onclick="window.open('/admin/', '_blank')">Admin Dashboard</button>
+                <!-- Weather Unit Toggle -->
+                <div class="btn-group btn-group-sm" role="group" aria-label="Temperature Unit">
+                    <button type="button" id="btnCelsius" class="btn btn-info fw-bold">°C</button>
+                    <button type="button" id="btnFahrenheit" class="btn btn-outline-light">°F</button>
+                </div>
 
-        <div class="section-title">Search Places</div>
-        <input type="text" id="searchInput" placeholder="Search by name, address..." />
-        <div id="searchResults"></div>
+                <!-- Online / Offline Status Badge -->
+                <span id="networkBadge" class="badge bg-success"><i class="fas fa-wifi me-1"></i>Online</span>
 
-        <div class="section-title">Spatial Filters</div>
-        <div class="filter-grid">
-            <div>
-                <label>District</label>
-                <select id="districtFilter">
-                    <option value="none">All Dublin</option>
-                </select>
+                {% if user.is_authenticated %}
+                    <span class="text-light small ms-2">
+                        <i class="fas fa-user-check text-info me-1"></i>{{ user.username }}
+                        {% if can_edit_places %}
+                            <span class="badge bg-warning text-dark ms-1">Editor</span>
+                        {% endif %}
+                    </span>
+                    <form method="post" action="{% url 'logout' %}" class="d-inline ms-2">
+                        {% csrf_token %}
+                        <button type="submit" class="btn btn-sm btn-outline-light">Logout</button>
+                    </form>
+                {% else %}
+                    <a href="{% url 'login' %}" class="btn btn-sm btn-outline-info ms-2">Login</a>
+                    <a href="{% url 'signup' %}" class="btn btn-sm btn-info ms-1">Sign Up</a>
+                {% endif %}
             </div>
-            <div>
-                <label>Category</label>
-                <select id="categoryFilter">
-                    <option value="all">All</option>
-                    <option value="restaurant">Food & Pub</option>
-                    <option value="shopping">Shopping</option>
-                    <option value="park">Parks</option>
-                    <option value="museum">Museums</option>
-                    <option value="attraction">Attraction</option>
-                    <option value="monument">Landmark</option>
-                    <option value="transport">Transport</option>
-                    <option value="education">Campus</option>
-                </select>
+        </div>
+    </nav>
+
+    <!-- Main: full-size map with a floating tool panel -->
+    <main class="app-main">
+        <div id="map"></div>
+
+        <button type="button" id="panelToggle" class="btn btn-dark btn-sm panel-toggle shadow" aria-expanded="true" aria-controls="sidePanel">
+            <i class="fas fa-sliders-h me-1"></i><span id="panelToggleText">Hide tools</span>
+        </button>
+
+        <aside id="sidePanel" class="side-panel">
+            <!-- Shown after drawing an area on the map -->
+            <div id="saveAreaBox" class="mb-3 p-2 bg-primary bg-opacity-10 border border-primary rounded d-none">
+                <label class="form-label small fw-bold text-primary mb-1">
+                    <i class="fas fa-draw-polygon me-1"></i>Save Custom Drawn Area
+                </label>
+                <div class="input-group input-group-sm">
+                    <input type="text" id="newAreaName" class="form-control" placeholder="Enter area name...">
+                    <button type="button" id="btnSaveDrawnArea" class="btn btn-primary fw-semibold">Save Area</button>
+                </div>
             </div>
-        </div>
 
-        <div class="section-title">Selected Search Center</div>
-        <div id="selectedInfo" class="selected-box">
-            <b>Target:</b> The Spire (Default)<br>
-            <b>Lat/Lng:</b> 53.3498, -6.2603
-        </div>
+            <ul class="nav nav-pills nav-fill panel-tabs mb-3" id="panelTabs" role="tablist">
+                <li class="nav-item" role="presentation">
+                    <button class="nav-link active" id="tabSearchBtn" data-bs-toggle="pill" data-bs-target="#tabSearch" type="button" role="tab">
+                        <i class="fas fa-search me-1"></i>Search
+                    </button>
+                </li>
+                <li class="nav-item" role="presentation">
+                    <button class="nav-link" id="tabAnalysisBtn" data-bs-toggle="pill" data-bs-target="#tabAnalysis" type="button" role="tab">
+                        <i class="fas fa-layer-group me-1"></i>Analysis
+                    </button>
+                </li>
+                {% if can_edit_places %}
+                <li class="nav-item" role="presentation">
+                    <button class="nav-link" id="tabAddBtn" data-bs-toggle="pill" data-bs-target="#tabAdd" type="button" role="tab">
+                        <i class="fas fa-edit me-1"></i>Add / Edit
+                    </button>
+                </li>
+                {% endif %}
+            </ul>
 
-        <div class="btn-group">
-            <button class="action-btn" onclick="searchAroundSelected()">1.5 km Search</button>
-            <button class="reset" onclick="resetAll()">Reset All</button>
-        </div>
+            <div class="tab-content">
+                <!-- Tab 1: Search & filters -->
+                <div class="tab-pane fade show active" id="tabSearch" role="tabpanel">
+                    <div class="mb-2 position-relative">
+                        <label for="placeSearch" class="form-label small text-muted mb-1">Search places</label>
+                        <input type="search" id="placeSearch" class="form-control form-control-sm" placeholder="Name, address or district" maxlength="100" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="placeSuggestions">
+                        <div id="placeSuggestions" class="list-group shadow position-absolute w-100 d-none" style="z-index: 1100; max-height: 260px; overflow-y: auto;" role="listbox"></div>
+                    </div>
+                    <div class="row g-2 mb-2">
+                        <div class="col-6">
+                            <label class="form-label small text-muted mb-1">District</label>
+                            <select id="districtFilter" class="form-select form-select-sm">
+                                <option value="all">All Areas</option>
+                            </select>
+                        </div>
+                        <div class="col-6">
+                            <label class="form-label small text-muted mb-1">Category</label>
+                            <select id="categoryFilter" class="form-select form-select-sm">
+                                <option value="all">All Categories</option>
+                                <option value="restaurant">Restaurant / Pub</option>
+                                <option value="shopping">Shopping / Market</option>
+                                <option value="park">Park / Outdoors</option>
+                                <option value="museum">Museum</option>
+                                <option value="attraction">Attraction / Culture</option>
+                                <option value="monument">Monument / Landmark</option>
+                                <option value="transport">Transport</option>
+                                <option value="education">Education / Campus</option>
+                            </select>
+                        </div>
+                    </div>
 
-        <div class="section-title">System Status</div>
-        <div id="status">Ready</div>
-    </div>
+                    <div class="mb-2">
+                        <label for="radiusInput" class="form-label small text-muted mb-1">Search Radius (km)</label>
+                        <input type="number" id="radiusInput" class="form-control form-control-sm" value="1.5" min="0.1" max="20" step="0.1">
+                    </div>
 
-    <div id="map"></div>
+                    <!-- Spatial Summary Metrics -->
+                    <div class="row g-2 text-center mt-1">
+                        <div class="col-3">
+                            <div class="bg-light rounded p-2">
+                                <div class="small text-muted">Places</div>
+                                <div id="statCount" class="fw-bold text-primary">0</div>
+                            </div>
+                        </div>
+                        <div class="col-3">
+                            <div class="bg-light rounded p-2">
+                                <div class="small text-muted">Rating</div>
+                                <div id="statRating" class="fw-bold text-warning">-</div>
+                            </div>
+                        </div>
+                        <div class="col-3">
+                            <div class="bg-light rounded p-2">
+                                <div class="small text-muted">Area km²</div>
+                                <div id="statArea" class="fw-bold text-success">-</div>
+                            </div>
+                        </div>
+                        <div class="col-3">
+                            <div class="bg-light rounded p-2">
+                                <div class="small text-muted">Query</div>
+                                <div id="statTime" class="fw-bold text-dark">-</div>
+                            </div>
+                        </div>
+                    </div>
 
-    <!-- Leaflet JS -->
+                    <div class="d-flex gap-2 mt-3">
+                        <button type="button" id="btnExportCsv" class="btn btn-sm btn-outline-success flex-fill" title="Export CSV">
+                            <i class="fas fa-file-csv me-1"></i>Export CSV
+                        </button>
+                        <button type="button" id="btnResetMap" class="btn btn-sm btn-outline-secondary flex-fill">Reset</button>
+                    </div>
+                </div>
+
+                <!-- Tab 2: PostGIS buffer + intersection + bbox -->
+                <div class="tab-pane fade" id="tabAnalysis" role="tabpanel">
+                    <label for="bufferDistance" class="form-label small text-muted mb-1">Buffer distance (km)</label>
+                    <input type="number" id="bufferDistance" class="form-control form-control-sm mb-2" value="0.5" min="0.1" max="50" step="0.1">
+                    <div class="row g-2">
+                        <div class="col-6">
+                            <button type="button" id="btnBufferDistrict" class="btn btn-sm btn-outline-secondary w-100">Buffer district</button>
+                        </div>
+                        <div class="col-6">
+                            <button type="button" id="btnIntersectDrawn" class="btn btn-sm btn-outline-secondary w-100">Overlap with drawn area</button>
+                        </div>
+                    </div>
+                    <button type="button" id="btnBboxView" class="btn btn-sm btn-outline-secondary w-100 mt-2">Places in current map view</button>
+                    <div id="analysisResult" class="small mt-2"></div>
+                </div>
+
+                {% if can_edit_places %}
+                <!-- Tab 3: Place editor -->
+                <div class="tab-pane fade" id="tabAdd" role="tabpanel">
+                    <form id="placeEditorForm">
+                        <input type="hidden" id="editPlaceId" value="">
+                        <div class="mb-2">
+                            <input type="text" id="placeName" class="form-control form-control-sm" placeholder="Place Name" required>
+                        </div>
+                        <div class="row g-2 mb-2">
+                            <div class="col-7">
+                                <select id="placeCategory" class="form-select form-select-sm">
+                                    <option value="restaurant">Restaurant / Pub</option>
+                                    <option value="shopping">Shopping / Market</option>
+                                    <option value="park">Park / Outdoors</option>
+                                    <option value="museum">Museum</option>
+                                    <option value="attraction">Attraction / Culture</option>
+                                    <option value="monument">Monument / Landmark</option>
+                                    <option value="transport">Transport</option>
+                                    <option value="education">Education / Campus</option>
+                                </select>
+                            </div>
+                            <div class="col-5">
+                                <input type="number" step="0.1" min="0" max="5" id="placeRating" class="form-control form-control-sm" placeholder="Rating (0-5)">
+                            </div>
+                        </div>
+                        <div class="mb-2">
+                            <input type="text" id="placeAddress" class="form-control form-control-sm" placeholder="Address">
+                        </div>
+                        <div class="row g-2 mb-2">
+                            <div class="col-6">
+                                <input type="number" step="any" id="placeLat" class="form-control form-control-sm" placeholder="Latitude" required>
+                            </div>
+                            <div class="col-6">
+                                <input type="number" step="any" id="placeLng" class="form-control form-control-sm" placeholder="Longitude" required>
+                            </div>
+                        </div>
+                        <div class="d-flex gap-2">
+                            <button type="submit" id="btnSavePlace" class="btn btn-sm btn-warning fw-semibold flex-grow-1">
+                                <i class="fas fa-save me-1"></i>Save Place
+                            </button>
+                            <button type="button" id="btnCancelEdit" class="btn btn-sm btn-outline-secondary d-none">Cancel</button>
+                        </div>
+                    </form>
+                </div>
+                {% endif %}
+            </div>
+
+            <!-- Results list (always visible under the tabs) -->
+            <div class="results-block mt-3">
+                <h6 id="resultsLabel" class="fw-bold mb-2"><i class="fas fa-map-marker-alt text-danger me-1"></i>Places</h6>
+                <div id="placesResultsList" class="list-group list-group-flush border rounded" style="max-height: 32vh; overflow-y: auto;"></div>
+            </div>
+        </aside>
+    </main>
+
+    <script>
+        window.APP_CONFIG = {
+            isAuthenticated: "{{ user.is_authenticated|yesno:'true,false' }}" === "true",
+            canEditPlaces: "{{ can_edit_places|yesno:'true,false' }}" === "true",
+            csrfToken: "{{ csrf_token }}"
+        };
+    </script>
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
     <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-    
-    <!-- Custom Map JS (加上版本參數 ?v=2.0) -->
-    <script src="{% static 'js/map.js' %}?v=2.0"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet.draw/1.0.4/leaflet.draw.js"></script>
+    <script src="{% static 'js/map.js' %}?v=20261205_fix2"></script>
+    <script>
+        // Panel show/hide
+        (function () {
+            var panel = document.getElementById('sidePanel');
+            var btn = document.getElementById('panelToggle');
+            var label = document.getElementById('panelToggleText');
+            btn.addEventListener('click', function () {
+                var hidden = panel.classList.toggle('collapsed');
+                btn.setAttribute('aria-expanded', hidden ? 'false' : 'true');
+                label.textContent = hidden ? 'Show tools' : 'Hide tools';
+            });
+
+            // When a place is opened for editing, jump to the Add / Edit tab.
+            var cancel = document.getElementById('btnCancelEdit');
+            var addTab = document.getElementById('tabAddBtn');
+            if (cancel && addTab) {
+                new MutationObserver(function () {
+                    if (!cancel.classList.contains('d-none')) {
+                        panel.classList.remove('collapsed');
+                        btn.setAttribute('aria-expanded', 'true');
+                        label.textContent = 'Hide tools';
+                        bootstrap.Tab.getOrCreateInstance(addTab).show();
+                    }
+                }).observe(cancel, { attributes: true, attributeFilter: ['class'] });
+            }
+        })();
+    </script>
 </body>
 </html>

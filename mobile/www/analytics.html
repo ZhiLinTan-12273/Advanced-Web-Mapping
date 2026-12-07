@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Dublin Explorer — Analytics</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <style>
+        .bar-track { background: #e9ecef; border-radius: 3px; height: 14px; }
+        .bar-fill { background: #0d6efd; border-radius: 3px; height: 14px; }
+        .bar-fill.alt { background: #6c757d; }
+    </style>
+</head>
+<body class="bg-light">
+    <nav class="navbar navbar-dark bg-dark px-3 py-2">
+        <div class="container">
+            <a class="navbar-brand fw-bold" href="index.html">Dublin Explorer</a>
+            <a class="btn btn-sm btn-outline-light" href="index.html">Back to map</a>
+        </div>
+    </nav>
+
+    <main class="container py-4">
+        <h1 class="h4 mb-3">Analytics</h1>
+        <div id="loadError" class="alert alert-danger d-none"></div>
+
+        <div class="row g-3 mb-3" id="totals"></div>
+
+        <div class="row g-3">
+            <div class="col-lg-6">
+                <div class="card border-0 shadow-sm h-100">
+                    <div class="card-body">
+                        <h2 class="h6">Places by category</h2>
+                        <div id="categoryBars"></div>
+                    </div>
+                </div>
+            </div>
+            <div class="col-lg-6">
+                <div class="card border-0 shadow-sm h-100">
+                    <div class="card-body">
+                        <h2 class="h6">Highest rated</h2>
+                        <table class="table table-sm mb-0"><tbody id="topRated"></tbody></table>
+                    </div>
+                </div>
+            </div>
+            <div class="col-12">
+                <div class="card border-0 shadow-sm">
+                    <div class="card-body">
+                        <h2 class="h6">Places per district</h2>
+                        <p class="small text-muted">Density is places per km², with district area measured on the Irish grid (EPSG:2157).</p>
+                        <div class="table-responsive">
+                            <table class="table table-sm align-middle mb-0">
+                                <thead><tr><th>District</th><th style="width:35%">Places</th><th class="text-end">Area km²</th><th class="text-end">Per km²</th></tr></thead>
+                                <tbody id="districtRows"></tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div class="col-12">
+                <div class="card border-0 shadow-sm">
+                    <div class="card-body">
+                        <h2 class="h6">Drawn-area searches</h2>
+                        <p class="small text-muted" id="searchSummary"></p>
+                        <div class="table-responsive">
+                            <table class="table table-sm mb-0">
+                                <thead><tr><th>When</th><th class="text-end">Area km²</th><th class="text-end">Places found</th><th class="text-end">Query ms</th></tr></thead>
+                                <tbody id="searchRows"></tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <script>
+        function el(tag, className, text) {
+            const node = document.createElement(tag);
+            if (className) node.className = className;
+            if (text !== undefined) node.textContent = text;
+            return node;
+        }
+
+        function bar(value, max, alt) {
+            const track = el("div", "bar-track");
+            const fill = el("div", "bar-fill" + (alt ? " alt" : ""));
+            fill.style.width = (max ? (value / max) * 100 : 0) + "%";
+            track.appendChild(fill);
+            return track;
+        }
+
+        function cell(text, className) {
+            return el("td", className, text);
+        }
+
+        function render(data) {
+            const totals = document.getElementById("totals");
+            [
+                ["Places", data.totals.places],
+                ["Districts", data.totals.districts],
+                ["Reviews", data.totals.reviews],
+                ["Average rating", data.totals.avg_rating],
+            ].forEach(([label, value]) => {
+                const col = el("div", "col-6 col-md-3");
+                const card = el("div", "card border-0 shadow-sm");
+                const body = el("div", "card-body py-3");
+                body.append(el("div", "small text-muted", label), el("div", "fs-4 fw-semibold", String(value)));
+                card.appendChild(body);
+                col.appendChild(card);
+                totals.appendChild(col);
+            });
+
+            const maxCategory = Math.max(0, ...data.by_category.map((c) => c.count));
+            const categoryBars = document.getElementById("categoryBars");
+            data.by_category.forEach((c) => {
+                const row = el("div", "mb-2");
+                const head = el("div", "d-flex justify-content-between small");
+                head.append(el("span", "", c.label), el("span", "text-muted", `${c.count} · avg ${c.avg_rating}`));
+                row.append(head, bar(c.count, maxCategory));
+                categoryBars.appendChild(row);
+            });
+
+            const top = document.getElementById("topRated");
+            data.top_rated.forEach((p) => {
+                const tr = el("tr");
+                tr.append(cell(p.name), cell(p.category, "text-muted"), cell(String(p.rating), "text-end"));
+                top.appendChild(tr);
+            });
+
+            const maxPlaces = Math.max(0, ...data.by_district.map((d) => d.places));
+            const rows = document.getElementById("districtRows");
+            data.by_district.forEach((d) => {
+                const tr = el("tr");
+                const barCell = el("td");
+                const label = el("div", "small", String(d.places));
+                barCell.append(label, bar(d.places, maxPlaces, true));
+                tr.append(cell(d.name), barCell, cell(String(d.area_km2), "text-end"), cell(String(d.places_per_km2), "text-end"));
+                rows.appendChild(tr);
+            });
+            if (data.totals.places_without_district) {
+                const note = el("tr");
+                const td = el("td", "small text-muted", `${data.totals.places_without_district} places are outside every district.`);
+                td.colSpan = 4;
+                note.appendChild(td);
+                rows.appendChild(note);
+            }
+
+            const s = data.searches;
+            document.getElementById("searchSummary").textContent = s.total
+                ? `${s.total} searches recorded. Average ${s.avg_duration_ms} ms, ${s.avg_area_km2} km², ${s.avg_places_found} places per search.`
+                : "No drawn-area searches recorded yet. Draw a polygon on the map to add one.";
+            const searchRows = document.getElementById("searchRows");
+            s.recent.forEach((r) => {
+                const tr = el("tr");
+                tr.append(
+                    cell(new Date(r.time).toLocaleString()),
+                    cell(String(r.area_km2), "text-end"),
+                    cell(String(r.places_count), "text-end"),
+                    cell(r.duration_ms === null ? "-" : String(r.duration_ms), "text-end")
+                );
+                searchRows.appendChild(tr);
+            });
+        }
+
+        fetch("/api/analytics/summary/")
+            .then((res) => {
+                if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                return res.json();
+            })
+            .then(render)
+            .catch((err) => {
+                const box = document.getElementById("loadError");
+                box.textContent = `Could not load the statistics (${err.message}).`;
+                box.classList.remove("d-none");
+            });
+    </script>
+</body>
+</html>

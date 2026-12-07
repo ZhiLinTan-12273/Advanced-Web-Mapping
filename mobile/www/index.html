@@ -1,0 +1,307 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <title>Dublin Explorer — Advanced Spatial Map</title>
+    <link rel="manifest" href="manifest.json">
+    <meta name="theme-color" content="#0d6efd">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet.draw/1.0.4/leaflet.draw.css" />
+    <link rel="stylesheet" href="css/styles.css?v=20261206_layout">
+</head>
+<body class="bg-light app-body">
+    <!-- Top Navbar -->
+    <nav class="navbar navbar-expand-lg navbar-dark bg-dark shadow-sm px-3 py-2">
+        <div class="container-fluid">
+            <a class="navbar-brand fw-bold d-flex align-items-center gap-2" href="/">
+                <i class="fas fa-map-marked-alt text-info"></i>
+                <span>Dublin Explorer</span>
+            </a>
+
+            <div class="d-flex align-items-center gap-2 flex-wrap">
+                <a href="analytics.html" class="btn btn-sm btn-outline-light">Analytics</a>
+
+                <!-- Weather Unit Toggle -->
+                <div class="btn-group btn-group-sm" role="group" aria-label="Temperature Unit">
+                    <button type="button" id="btnCelsius" class="btn btn-info fw-bold">°C</button>
+                    <button type="button" id="btnFahrenheit" class="btn btn-outline-light">°F</button>
+                </div>
+
+                <!-- Online / Offline Status Badge -->
+                <span id="networkBadge" class="badge bg-success"><i class="fas fa-wifi me-1"></i>Online</span>
+
+                <div id="authArea" class="d-flex align-items-center gap-2"></div>
+            </div>
+        </div>
+    </nav>
+
+    <!-- Main: full-size map, tools in a bottom sheet (phone) or side panel (wide screens) -->
+    <main class="app-main">
+        <div id="map"></div>
+
+        <button type="button" id="btnNearMe" class="btn btn-light btn-sm near-me-btn shadow" title="Search around my location">
+            <i class="fas fa-location-arrow me-1 text-primary"></i>Near me
+        </button>
+
+        <aside id="sidePanel" class="side-panel">
+            <button type="button" id="panelToggle" class="panel-handle" aria-expanded="true" aria-controls="panelBody">
+                <span id="panelToggleText">Search &amp; tools</span>
+                <i id="panelToggleIcon" class="fas fa-chevron-down small"></i>
+            </button>
+
+            <div id="panelBody" class="panel-body">
+                <!-- Shown after drawing an area on the map -->
+                <div id="saveAreaBox" class="mb-3 p-2 bg-primary bg-opacity-10 border border-primary rounded d-none">
+                    <label class="form-label small fw-bold text-primary mb-1">
+                        <i class="fas fa-draw-polygon me-1"></i>Save Custom Drawn Area
+                    </label>
+                    <div class="input-group input-group-sm">
+                        <input type="text" id="newAreaName" class="form-control" placeholder="Enter area name...">
+                        <button type="button" id="btnSaveDrawnArea" class="btn btn-primary fw-semibold">Save Area</button>
+                    </div>
+                </div>
+
+                <ul class="nav panel-tabs mb-3" id="panelTabs" role="tablist">
+                    <li class="nav-item" role="presentation">
+                        <button class="nav-link active" id="tabSearchBtn" data-bs-toggle="tab" data-bs-target="#tabSearch" type="button" role="tab">Search</button>
+                    </li>
+                    <li class="nav-item" role="presentation">
+                        <button class="nav-link" id="tabAnalysisBtn" data-bs-toggle="tab" data-bs-target="#tabAnalysis" type="button" role="tab">Analysis</button>
+                    </li>
+                    <li class="nav-item d-none" id="tabAddItem" role="presentation">
+                        <button class="nav-link" id="tabAddBtn" data-bs-toggle="tab" data-bs-target="#tabAdd" type="button" role="tab">Add / Edit</button>
+                    </li>
+                </ul>
+
+                <div class="tab-content">
+                    <!-- Tab 1: Search & filters -->
+                    <div class="tab-pane fade show active" id="tabSearch" role="tabpanel">
+                        <div class="mb-2 position-relative">
+                            <label for="placeSearch" class="form-label small text-muted mb-1">Search places</label>
+                            <input type="search" id="placeSearch" class="form-control form-control-sm" placeholder="Name, address or district" maxlength="100" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="placeSuggestions">
+                            <div id="placeSuggestions" class="list-group shadow position-absolute w-100 d-none" style="z-index: 1100; max-height: 260px; overflow-y: auto;" role="listbox"></div>
+                        </div>
+                        <div class="row g-2 mb-2">
+                            <div class="col-6">
+                                <label class="form-label small text-muted mb-1">District</label>
+                                <select id="districtFilter" class="form-select form-select-sm">
+                                    <option value="all">All Areas</option>
+                                </select>
+                            </div>
+                            <div class="col-6">
+                                <label class="form-label small text-muted mb-1">Category</label>
+                                <select id="categoryFilter" class="form-select form-select-sm">
+                                    <option value="all">All Categories</option>
+                                    <option value="restaurant">Restaurant / Pub</option>
+                                    <option value="shopping">Shopping / Market</option>
+                                    <option value="park">Park / Outdoors</option>
+                                    <option value="museum">Museum</option>
+                                    <option value="attraction">Attraction / Culture</option>
+                                    <option value="monument">Monument / Landmark</option>
+                                    <option value="transport">Transport</option>
+                                    <option value="education">Education / Campus</option>
+                                </select>
+                            </div>
+                        </div>
+
+                        <div class="mb-2">
+                            <label for="radiusInput" class="form-label small text-muted mb-1">Search Radius (km)</label>
+                            <input type="number" id="radiusInput" class="form-control form-control-sm" value="1.5" min="0.1" max="20" step="0.1">
+                        </div>
+
+                        <!-- Spatial Summary Metrics -->
+                        <div class="row g-2 text-center mt-1">
+                            <div class="col-3">
+                                <div class="bg-light rounded p-2">
+                                    <div class="small text-muted">Places</div>
+                                    <div id="statCount" class="fw-bold text-primary">0</div>
+                                </div>
+                            </div>
+                            <div class="col-3">
+                                <div class="bg-light rounded p-2">
+                                    <div class="small text-muted">Rating</div>
+                                    <div id="statRating" class="fw-bold text-warning">-</div>
+                                </div>
+                            </div>
+                            <div class="col-3">
+                                <div class="bg-light rounded p-2">
+                                    <div class="small text-muted">Area km²</div>
+                                    <div id="statArea" class="fw-bold text-success">-</div>
+                                </div>
+                            </div>
+                            <div class="col-3">
+                                <div class="bg-light rounded p-2">
+                                    <div class="small text-muted">Query</div>
+                                    <div id="statTime" class="fw-bold text-dark">-</div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="d-flex gap-2 mt-3">
+                            <button type="button" id="btnExportCsv" class="btn btn-sm btn-outline-success flex-fill" title="Export CSV">
+                                <i class="fas fa-file-csv me-1"></i>Export CSV
+                            </button>
+                            <button type="button" id="btnResetMap" class="btn btn-sm btn-outline-secondary flex-fill">Reset</button>
+                        </div>
+                    </div>
+
+                    <!-- Tab 2: PostGIS buffer + intersection + bbox -->
+                    <div class="tab-pane fade" id="tabAnalysis" role="tabpanel">
+                        <label for="bufferDistance" class="form-label small text-muted mb-1">Buffer distance (km)</label>
+                        <input type="number" id="bufferDistance" class="form-control form-control-sm mb-2" value="0.5" min="0.1" max="50" step="0.1">
+                        <div class="row g-2">
+                            <div class="col-6">
+                                <button type="button" id="btnBufferDistrict" class="btn btn-sm btn-outline-secondary w-100">Buffer district</button>
+                            </div>
+                            <div class="col-6">
+                                <button type="button" id="btnIntersectDrawn" class="btn btn-sm btn-outline-secondary w-100">Overlap with drawn area</button>
+                            </div>
+                        </div>
+                        <button type="button" id="btnBboxView" class="btn btn-sm btn-outline-secondary w-100 mt-2">Places in current map view</button>
+                        <div id="analysisResult" class="small mt-2"></div>
+                    </div>
+
+                    <!-- Tab 3: Place editor (map.js shows it for editors) -->
+                    <div class="tab-pane fade" id="tabAdd" role="tabpanel">
+                        <div id="editorCard" class="d-none">
+                            <form id="placeEditorForm">
+                                <input type="hidden" id="editPlaceId" value="">
+                                <div class="mb-2">
+                                    <input type="text" id="placeName" class="form-control form-control-sm" placeholder="Place Name" required>
+                                </div>
+                                <div class="row g-2 mb-2">
+                                    <div class="col-7">
+                                        <select id="placeCategory" class="form-select form-select-sm">
+                                            <option value="restaurant">Restaurant / Pub</option>
+                                            <option value="shopping">Shopping / Market</option>
+                                            <option value="park">Park / Outdoors</option>
+                                            <option value="museum">Museum</option>
+                                            <option value="attraction">Attraction / Culture</option>
+                                            <option value="monument">Monument / Landmark</option>
+                                            <option value="transport">Transport</option>
+                                            <option value="education">Education / Campus</option>
+                                        </select>
+                                    </div>
+                                    <div class="col-5">
+                                        <input type="number" step="0.1" min="0" max="5" id="placeRating" class="form-control form-control-sm" placeholder="Rating (0-5)">
+                                    </div>
+                                </div>
+                                <div class="mb-2">
+                                    <input type="text" id="placeAddress" class="form-control form-control-sm" placeholder="Address">
+                                </div>
+                                <div class="row g-2 mb-2">
+                                    <div class="col-6">
+                                        <input type="number" step="any" id="placeLat" class="form-control form-control-sm" placeholder="Latitude" required>
+                                    </div>
+                                    <div class="col-6">
+                                        <input type="number" step="any" id="placeLng" class="form-control form-control-sm" placeholder="Longitude" required>
+                                    </div>
+                                </div>
+                                <div class="d-flex gap-2">
+                                    <button type="submit" id="btnSavePlace" class="btn btn-sm btn-warning fw-semibold flex-grow-1">
+                                        <i class="fas fa-save me-1"></i>Save Place
+                                    </button>
+                                    <button type="button" id="btnCancelEdit" class="btn btn-sm btn-outline-secondary d-none">Cancel</button>
+                                </div>
+                            </form>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Results list (always visible under the tabs) -->
+                <div class="results-block mt-3">
+                    <h6 id="resultsLabel" class="fw-bold mb-2"><i class="fas fa-map-marker-alt text-danger me-1"></i>Places</h6>
+                    <div id="placesResultsList" class="list-group list-group-flush border rounded" style="max-height: 28vh; overflow-y: auto;"></div>
+                </div>
+            </div>
+        </aside>
+    </main>
+
+    <!-- Login (token authentication for the Cordova app) -->
+    <div class="modal fade" id="loginModal" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content">
+                <form id="loginForm">
+                    <div class="modal-header">
+                        <h5 class="modal-title" id="loginTitle">Sign in</h5>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                    </div>
+                    <div class="modal-body">
+                        <div id="loginError" class="alert alert-danger py-2 d-none" role="alert"></div>
+                        <input type="text" id="loginUsername" class="form-control mb-2" placeholder="Username" autocomplete="username" required>
+                        <input type="password" id="loginPassword" class="form-control mb-2" placeholder="Password" autocomplete="current-password" required>
+                        <input type="password" id="loginPassword2" class="form-control d-none" placeholder="Repeat password" autocomplete="new-password">
+                    </div>
+                    <div class="modal-footer flex-column">
+                        <button type="submit" id="loginSubmit" class="btn btn-primary w-100">Login</button>
+                        <button type="button" id="loginModeToggle" class="btn btn-link btn-sm">No account? Create one</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        window.APP_CONFIG = {
+            isAuthenticated: false,
+            canEditPlaces: false,
+            csrfToken: ""
+        };
+    </script>
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet.draw/1.0.4/leaflet.draw.js"></script>
+    <script src="cordova.js"></script>
+    <script src="js/map.js?v=20261205_fix2"></script>
+    <script>
+        // Tool panel: open / close, tab behaviour
+        (function () {
+            var panel = document.getElementById('sidePanel');
+            var toggle = document.getElementById('panelToggle');
+            var icon = document.getElementById('panelToggleIcon');
+
+            function setOpen(open) {
+                panel.classList.toggle('collapsed', !open);
+                toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+                icon.className = open ? 'fas fa-chevron-down small' : 'fas fa-chevron-up small';
+            }
+
+            toggle.addEventListener('click', function () {
+                setOpen(panel.classList.contains('collapsed'));
+            });
+
+            // On a phone the map comes first; the panel starts closed.
+            setOpen(window.innerWidth >= 768);
+
+            // The Add / Edit tab only exists for signed-in editors.
+            var editorCard = document.getElementById('editorCard');
+            var addItem = document.getElementById('tabAddItem');
+            function syncAddTab() {
+                var visible = !editorCard.classList.contains('d-none') && editorCard.style.display !== 'none';
+                addItem.classList.toggle('d-none', !visible);
+            }
+            new MutationObserver(syncAddTab).observe(editorCard, { attributes: true, attributeFilter: ['class', 'style'] });
+            syncAddTab();
+
+            // Opening a place for editing jumps to the Add / Edit tab.
+            var cancel = document.getElementById('btnCancelEdit');
+            var addTab = document.getElementById('tabAddBtn');
+            new MutationObserver(function () {
+                if (!cancel.classList.contains('d-none')) {
+                    setOpen(true);
+                    bootstrap.Tab.getOrCreateInstance(addTab).show();
+                }
+            }).observe(cancel, { attributes: true, attributeFilter: ['class'] });
+
+            // Drawing an area reveals the "Save area" box: make sure the panel is open.
+            var saveBox = document.getElementById('saveAreaBox');
+            new MutationObserver(function () {
+                if (!saveBox.classList.contains('d-none')) { setOpen(true); }
+            }).observe(saveBox, { attributes: true, attributeFilter: ['class'] });
+        })();
+    </script>
+</body>
+</html>

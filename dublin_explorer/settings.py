@@ -20,12 +20,16 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 # See https://docs.djangoproject.com/en/5.2/howto/deployment/checklist/
 
 # SECURITY WARNING: keep the secret key used in production secret!
-SECRET_KEY = 'django-insecure-ycg#7i)iq=oj9^ef&r%g5u7ae96%xncb(k3wthvm&*++4^gk0$'
+import os
 
-# SECURITY WARNING: don't run with debug turned on in production!
-DEBUG = True
-
+# Development fallback only. deployment_settings.py refuses to start with it.
+SECRET_KEY = os.environ.get('SECRET_KEY') or 'dev-only-insecure-key'
+DEBUG = os.environ.get('DEBUG', 'True') == 'True'
 ALLOWED_HOSTS = ['*']
+
+LOGIN_URL = 'login'
+LOGIN_REDIRECT_URL = 'home'
+LOGOUT_REDIRECT_URL = 'home'
 
 
 # Application definition
@@ -42,6 +46,7 @@ INSTALLED_APPS = [
     'django.contrib.humanize',
     'rest_framework',
     'rest_framework_gis',
+    'rest_framework.authtoken',
 
     'places',
     'api',
@@ -87,7 +92,7 @@ DATABASES = {
         'ENGINE': 'django.contrib.gis.db.backends.postgis',
         'NAME': os.environ.get('DATABASE_NAME', 'european_mapping_db'),
         'USER': os.environ.get('DATABASE_USER', 'awm_developer'),
-        'PASSWORD': os.environ.get('DATABASE_PASSWORD', '1227312273Mno'),
+        'PASSWORD': os.environ.get('DATABASE_PASSWORD', ''),
         'HOST': os.environ.get('DATABASE_HOST', 'db'),
         'PORT': os.environ.get('DATABASE_PORT', '5432'),
     }
@@ -137,3 +142,25 @@ STATICFILES_DIRS = [
 # https://docs.djangoproject.com/en/5.2/ref/settings/#default-auto-field
 
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
+
+# Lab 7: External Weather API Credentials (from environment)
+XWEATHER_CLIENT_ID = os.environ.get("XWEATHER_CLIENT_ID")
+XWEATHER_CLIENT_SECRET = os.environ.get("XWEATHER_CLIENT_SECRET")
+
+# Lab 7: Ensure OpenStreetMap tiles receive Referer header
+SECURE_REFERRER_POLICY = 'strict-origin-when-cross-origin'
+
+# Lab 7 Enhancement 2: Cache weather API responses for 10 minutes
+CACHES = {
+    'default': {
+        'BACKEND': 'django.core.cache.backends.locmem.LocMemCache',
+        'LOCATION': 'dublin-explorer-cache',
+    }
+}
+
+REST_FRAMEWORK = {
+    "DEFAULT_AUTHENTICATION_CLASSES": [
+        "rest_framework.authentication.TokenAuthentication",    # mobile version：Authorization header，check first
+        "rest_framework.authentication.SessionAuthentication",  # web version：session cookie + CSRF
+    ],
+}

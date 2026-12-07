@@ -1,7 +1,11 @@
+import math
+from collections.abc import Mapping
+
 from rest_framework import serializers
 from rest_framework_gis.serializers import GeoFeatureModelSerializer
 from django.contrib.gis.geos import Point
 from .models import District, Place
+from .validators import in_dublin
 
 
 # 1. District Serializers (Polygons)
@@ -82,8 +86,20 @@ class PlaceGeoJSONSerializer(GeoFeatureModelSerializer):
         return "Dublin"
 
 
-class PlaceCreateSerializer(serializers.ModelSerializer):
-    """Serializer for creating new places via lat/lon coordinates & district selection"""
+class PlaceWriteSerializer(serializers.ModelSerializer):
+    """Validates and saves a Place for both creation (POST) and editing (PUT/PATCH).
+
+    Input rules (anything else is rejected with HTTP 400, never a 500):
+      * the body must be a JSON object containing only known fields
+      * name: non-blank, at most 200 characters
+      * category: one of Place.CATEGORY_CHOICES (key or label, any case)
+      * rating: finite number from 0 to 5
+      * latitude / longitude: finite, in range, inside the Dublin region, and
+        always supplied together
+    The place's district is detected with a PostGIS ST_Contains lookup unless
+    the caller names one explicitly.
+    """
+
     latitude = serializers.FloatField(write_only=True)
     longitude = serializers.FloatField(write_only=True)
     district_name = serializers.CharField(write_only=True, required=False, allow_blank=True)
@@ -91,8 +107,8 @@ class PlaceCreateSerializer(serializers.ModelSerializer):
     class Meta:
         model = Place
         fields = [
-            'name', 'category', 'address', 'description', 
-            'rating', 'district', 'latitude', 'longitude', 'district_name'
+            'name', 'category', 'address', 'description',
+            'rating', 'district', 'latitude', 'longitude', 'district_name',
         ]
         extra_kwargs = {
             'description': {'required': False, 'allow_blank': True, 'default': ''},
@@ -101,49 +117,87 @@ class PlaceCreateSerializer(serializers.ModelSerializer):
             'rating': {'required': False, 'default': 5.0},
         }
 
+    def to_internal_value(self, data):
+        if not isinstance(data, Mapping):
+            raise serializers.ValidationError({'non_field_errors': ['Expected a JSON object.']})
+
+        unknown = sorted(set(data) - set(self.fields))
+        if unknown:
+            # Reject instead of ignoring: stops mass-assignment such as created_by.
+            raise serializers.ValidationError({key: ['Unknown field.'] for key in unknown})
+
+        data = data.copy()
+        category = str(data.get('category', '')).strip()
+        if category:
+            # Accept either the stored key ("park") or its label ("Park / Outdoors").
+            for key, label in Place._meta.get_field('category').choices:
+                if category.lower() in (str(key).lower(), str(label).lower()):
+                    data['category'] = key
+                    break
+        return super().to_internal_value(data)
+
+    def validate_name(self, value):
+        value = value.strip()
+        if not value:
+            raise serializers.ValidationError('Name cannot be blank.')
+        return value
+
+    def validate_rating(self, value):
+        if not math.isfinite(value) or not 0 <= value <= 5:
+            raise serializers.ValidationError('Rating must be a number between 0 and 5.')
+        return value
+
     def validate_latitude(self, value):
-        if not -90 <= value <= 90:
-            raise serializers.ValidationError("Latitude must be between -90 and 90")
+        if not math.isfinite(value) or not -90 <= value <= 90:
+            raise serializers.ValidationError('Latitude must be between -90 and 90.')
         return value
 
     def validate_longitude(self, value):
-        if not -180 <= value <= 180:
-            raise serializers.ValidationError("Longitude must be between -180 and 180")
+        if not math.isfinite(value) or not -180 <= value <= 180:
+            raise serializers.ValidationError('Longitude must be between -180 and 180.')
         return value
 
-    def create(self, validated_data):
-        latitude = validated_data.pop('latitude')
-        longitude = validated_data.pop('longitude')
-        district_name = validated_data.pop('district_name', None)
+    def validate(self, attrs):
+        has_lat, has_lng = 'latitude' in attrs, 'longitude' in attrs
+        if has_lat != has_lng:
+            raise serializers.ValidationError('Provide latitude and longitude together.')
+        if has_lat and not in_dublin(attrs['latitude'], attrs['longitude']):
+            raise serializers.ValidationError(
+                'Location is outside the Dublin region. Check latitude/longitude are not swapped.'
+            )
+        return attrs
 
-        point = Point(longitude, latitude, srid=4326)
-        validated_data['location'] = point
-
+    @staticmethod
+    def _find_district(point, district_name=''):
+        """Resolve a District by explicit name/code, else by PostGIS containment."""
         if district_name:
-            district_obj = District.objects.filter(name__iexact=district_name).first()
-            
-            if not district_obj:
-                district_obj = District.objects.filter(name__istartswith=district_name).first()
-            if not district_obj:
-                district_obj = District.objects.filter(code__iexact=district_name).first()
+            district = (
+                District.objects.filter(name__iexact=district_name).first()
+                or District.objects.filter(name__istartswith=district_name).first()
+                or District.objects.filter(code__iexact=district_name).first()
+            )
+            if district:
+                return district
+        return District.objects.filter(geometry__contains=point).first()
 
-            if district_obj:
-                validated_data['district'] = district_obj
-
+    def create(self, validated_data):
+        point = Point(validated_data.pop('longitude'), validated_data.pop('latitude'), srid=4326)
+        district_name = validated_data.pop('district_name', '')
+        validated_data['location'] = point
         if not validated_data.get('district'):
-            district_obj = None
-            try:
-                district_obj = District.objects.filter(geometry__contains=point).first()
-            except Exception:
-                pass
-            if not district_obj:
-                try:
-                    district_obj = District.objects.filter(mpoly__contains=point).first()
-                except Exception:
-                    pass
-            validated_data['district'] = district_obj
-
+            validated_data['district'] = self._find_district(point, district_name)
         return super().create(validated_data)
+
+    def update(self, instance, validated_data):
+        latitude = validated_data.pop('latitude', None)
+        longitude = validated_data.pop('longitude', None)
+        district_name = validated_data.pop('district_name', '')
+        if latitude is not None and longitude is not None:
+            instance.location = Point(longitude, latitude, srid=4326)
+            detected = self._find_district(instance.location, district_name)
+            if detected:
+                validated_data['district'] = detected
+        return super().update(instance, validated_data)
 
 
 # 3. Spatial Query Utility Serializers 

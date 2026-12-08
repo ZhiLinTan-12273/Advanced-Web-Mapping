@@ -60,19 +60,19 @@ class Command(BaseCommand):
         # 分類完全對齊前端選單: historical, cultural, park, restaurant, shopping
         places_data = [
             # Historical
-            ("General Post Office (GPO)", "historical", 4.6, -6.2611, 53.3494, "Historic headquarters of the 1916 Easter Rising on O'Connell Street."),
-            ("Trinity College Dublin & Book of Kells", "historical", 4.8, -6.2546, 53.3438, "Ireland's oldest university founded in 1592 and the Long Room library."),
-            ("Dublin Castle", "historical", 4.5, -6.2674, 53.3429, "Major Irish government complex and historic 13th-century fortress."),
-            ("St Patrick's Cathedral", "historical", 4.7, -6.2715, 53.3395, "Founded in 1191, the largest cathedral in Ireland."),
-            ("Kilmainham Gaol", "historical", 4.9, -6.3098, 53.3419, "Former prison pivotal to the history of Irish nationalism."),
-            ("Ha'penny Bridge", "historical", 4.7, -6.2631, 53.3464, "Iconic 1816 cast-iron pedestrian bridge spanning the River Liffey."),
+            ("General Post Office (GPO)", "monument", 4.6, -6.2611, 53.3494, "Historic headquarters of the 1916 Easter Rising on O'Connell Street."),
+            ("Trinity College Dublin & Book of Kells", "monument", 4.8, -6.2546, 53.3438, "Ireland's oldest university founded in 1592 and the Long Room library."),
+            ("Dublin Castle", "monument", 4.5, -6.2674, 53.3429, "Major Irish government complex and historic 13th-century fortress."),
+            ("St Patrick's Cathedral", "monument", 4.7, -6.2715, 53.3395, "Founded in 1191, the largest cathedral in Ireland."),
+            ("Kilmainham Gaol", "monument", 4.9, -6.3098, 53.3419, "Former prison pivotal to the history of Irish nationalism."),
+            ("Ha'penny Bridge", "monument", 4.7, -6.2631, 53.3464, "Iconic 1816 cast-iron pedestrian bridge spanning the River Liffey."),
             # Cultural
-            ("The Spire of Dublin", "cultural", 4.3, -6.2603, 53.3498, "120-metre stainless steel monument on O'Connell Street."),
-            ("EPIC The Irish Emigration Museum", "cultural", 4.8, -6.2478, 53.3484, "Interactive museum in the CHQ Building at Custom House Quay."),
-            ("National Museum of Ireland - Archaeology", "cultural", 4.7, -6.2550, 53.3402, "Home to prehistoric gold artefacts and bog bodies."),
-            ("Bord Gáis Energy Theatre", "cultural", 4.7, -6.2392, 53.3442, "Modern performing arts theatre at Grand Canal Dock."),
-            ("TU Dublin Grangegorman Campus", "cultural", 4.8, -6.2788, 53.3547, "Modern sustainable city campus of Technological University Dublin."),
-            ("Croke Park Stadium", "cultural", 4.8, -6.2513, 53.3607, "Headquarters of the Gaelic Athletic Association (GAA)."),
+            ("The Spire of Dublin", "attraction", 4.3, -6.2603, 53.3498, "120-metre stainless steel monument on O'Connell Street."),
+            ("EPIC The Irish Emigration Museum", "attraction", 4.8, -6.2478, 53.3484, "Interactive museum in the CHQ Building at Custom House Quay."),
+            ("National Museum of Ireland - Archaeology", "attraction", 4.7, -6.2550, 53.3402, "Home to prehistoric gold artefacts and bog bodies."),
+            ("Bord Gáis Energy Theatre", "attraction", 4.7, -6.2392, 53.3442, "Modern performing arts theatre at Grand Canal Dock."),
+            ("TU Dublin Grangegorman Campus", "attraction", 4.8, -6.2788, 53.3547, "Modern sustainable city campus of Technological University Dublin."),
+            ("Croke Park Stadium", "attraction", 4.8, -6.2513, 53.3607, "Headquarters of the Gaelic Athletic Association (GAA)."),
             # Park & Nature
             ("St Stephen's Green", "park", 4.8, -6.2591, 53.3382, "Victorian public park in the heart of Dublin city centre."),
             ("Phoenix Park & Dublin Zoo", "park", 4.8, -6.3298, 53.3559, "One of the largest enclosed recreational spaces in any European capital."),

@@ -32,7 +32,6 @@ document.addEventListener("DOMContentLoaded", () => {
         maxZoom: 19,
     }).addTo(map);
 
-    // 預設不把 districtsLayer 加到 map，等側邊欄選區或搜尋時才顯示，避免多邊形擋住地圖點擊
     const districtsLayer = L.layerGroup();
     const placesLayer = L.layerGroup().addTo(map);
     const searchOverlayLayer = L.layerGroup().addTo(map);
@@ -134,11 +133,9 @@ document.addEventListener("DOMContentLoaded", () => {
         return 12742 * Math.asin(Math.sqrt(a));
     }
 
-    // 共用半徑搜尋函式：無論點在空白地圖或區域多邊形上都走同一條邏輯
     async function handleRadiusSearchAt(lat, lng) {
         if (isDrawing) return;
 
-        // 清除之前的行政區鎖定與多邊形顯示，讓圓圈搜尋乾淨呈現
         const distSelect = document.getElementById("districtFilter");
         if (distSelect && distSelect.value !== "all") {
             distSelect.value = "all";
@@ -199,7 +196,7 @@ document.addEventListener("DOMContentLoaded", () => {
         try {
             const [distData, placeData] = await Promise.all([
                 cachedJson("/api/districts/geojson/", "dx_cache_districts"),
-                cachedJson("/api/places/geojson/", "dx_cache_places"),
+                cachedJson("/api/places/geojson/", "dx_cache_places"), //for offline use
             ]);
 
             const distGeoJson = distData.features ? distData : (distData.results || { type: "FeatureCollection", features: [] });
@@ -266,7 +263,6 @@ document.addEventListener("DOMContentLoaded", () => {
         }
     }
 
-    // 側邊欄選區時，才把該行政區多邊形顯示出來並縮放到邊界
     function filterByDistrict(districtName) {
         searchOverlayLayer.clearLayers();
         drawnItems.clearLayers();
@@ -997,7 +993,7 @@ document.addEventListener("DOMContentLoaded", () => {
         );
     }
 
-    document.getElementById("btnNearMe").addEventListener("click", findMe);
+    document.getElementById("btnNearMe").addEventListener("click", findMe); //for mobile and can using findMe() function
 
     document.getElementById("btnResetMap").addEventListener("click", resetToAllPlaces);
 

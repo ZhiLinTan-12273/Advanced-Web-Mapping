@@ -51,8 +51,6 @@ services:
 
   nginx:
     image: nginx:1.27-alpine
-    ports:
-      - "127.0.0.1:8080:80"
     volumes:
       - ./nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
       - static_files:/srv/static:ro
@@ -63,6 +61,20 @@ services:
         condition: service_healthy
     restart: unless-stopped
 
+  caddy:
+    image: caddy:2-alpine
+    command: caddy reverse-proxy --from dublin-explorer-d22127032.swedencentral.cloudapp.azure.com --to nginx:80
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - caddy_data:/data
+    networks:
+      - frontend
+    depends_on:
+      - nginx
+    restart: unless-stopped
+
 networks:
   frontend:
   backend:
@@ -71,3 +83,4 @@ networks:
 volumes:
   postgis_deploy_data:
   static_files:
+  caddy_data:

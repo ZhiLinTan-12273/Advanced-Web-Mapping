@@ -1,66 +1,204 @@
+# Dublin Explorer
 
+A location-based web app for exploring Dublin. It has a map, spatial search with PostGIS, a REST API, live weather, and a mobile app.
 
-# Advanced-Web-Mapping Assignment
-## Dublin Cultural Heritage & Urban Exploration Map
-A Location-Based Services (LBS) web application built with Django (GeoDjango), PostGIS, Leaflet.js, and OpenStreetMap (OSM). The system enables interactive spatial exploration, dynamic radius-based venue discovery, administrative district boundary mapping, and crowdsourced point-of-interest creation across Dublin, Ireland.
+**Module:** CMPU4058 Assignment 2
+**Student:** Zhi Lin Tan (D22127032)
 
-## Overview & Features
-• Interactive Geospatial Dashboard: Full-screen Leaflet map displaying cultural heritage venues, monuments, and amenities with custom category popups and rating details.
-• District Boundary Visualization: Multi-vertex PostGIS polygons representing Dublin administrative districts (e.g., Dublin 1, Dublin 2, D09) rendered with dynamic zoom-to-fit framing.
-• 1.5 km Proximity Radius Search: High-performance point-in-radius spatial query calculating spherical distances on the fly to detect all venues within 1.5 km of a selected target coordinate.
-• Top 10 Nearest Place Search: Spatial sorting algorithm ranking Dublin cultural sites by true geodesic distance from any user-defined location.
-• Interactive Place Creation & Auto-Detection: Click-to-add map functionality allowing users to submit new places, with server-side spatial containment automatically determining the corresponding Dublin administrative district.
-• Multi-Filter Search & Live Autocomplete: Instant client-side keyword search paired with category and district filtering to isolate specific heritage types (e.g., museums, parks, pubs, monuments).
-• Fully Containerized Database: Isolated Docker environment running PostGIS with persistent volume and spatial GiST indexing.
+**Live site (Azure, HTTPS):** https://dublin-explorer-d22127032.swedencentral.cloudapp.azure.com
 
-## Tech Stack & Architecture
-• Database Layer: PostgreSQL with PostGIS extension (postgis/postgis Docker image), utilizing spatial GiST indexes and geodesic functions (ST_DWithin, ST_Contains, ST_Distance, ST_SetSRID, ST_MakePoint).
-• Spatial Reference System: WGS 84 (SRID 4326) coordinate standard used across all database records and GeoJSON transfers.
-• Backend Framework: Python / Django (GeoDjango), Django REST Framework (DRF), and rest_framework_gis.
-• Frontend Interface: Modern CSS3 (Collapsible Glassmorphic Floating Panel), Vanilla JavaScript (Async/Await & Fetch API), and Leaflet.js with OpenStreetMap tile services.
-• Containerization: Docker for PostGIS spatial database hosting.
+- Admin page: `/admin/`
+- Health check: `/health/ready/`
 
-## Quick Start & Local Setup
-### Prerequisites
-• Docker Desktop installed and running.
-• Python 3.10+ and Git installed.
+Screenshots of all main features are in [`docs/screenshots.docx`](docs/screenshots.docx).
 
-### 1. Clone the Repository
-git clone https://github.com/your-username/Advanced-Web-Mapping
-cd Advanced-Web-Mapping
+---
 
-### 2. Start PostGIS Database Container
-Start the PostGIS container via Docker:
-docker run --name dublin_postgis -e POSTGRES_DB=european_mapping_db -e POSTGRES_USER=awm_developer -e POSTGRES_PASSWORD=your_password -p 5432:5432 -d postgis/postgis
+## 1. What the app can do
 
-### 3. Setup Virtual Environment & Run Migrations
-python -m venv venv
-source venv/bin/activate  # On Windows: venv\Scripts\activate
-pip install -r requirements.txt
-python manage.py migrate
+**Map and search**
+- Show Dublin districts and places on a Leaflet map (OpenStreetMap)
+- Search by name, address, district, and category
+- Search places near a point (radius search)
+- Draw a polygon or a rectangle and find the places inside it
+- Buffer search: make a shape bigger by some metres, then search again
+- Find which districts a shape overlaps
 
-### 4. Seed Spatial Database
-Import the initial seed script containing Dublin district polygons and curated cultural heritage sites:
-python manage.py loaddata seed_data.json
-# Or execute the SQL seed scripts directly in pgAdmin / psql
+**Users and data**
+- Sign up and log in
+- Editor role: add, edit, and delete places
+- Add reviews with a rating (1 to 5)
+- Export results to CSV
+- Analytics page with search statistics
 
-### 5. Run Django Development Server
-Launch the server to allow access across the local network:
-python manage.py runserver 0.0.0.0:8000
+**Extra features**
+- Live weather for each place (Xweather API, cached for 10 minutes)
+- Mobile app (Cordova) that uses the same API
+- Offline mode on mobile: it shows saved data and a yellow "Offline (Cached)" badge
 
-### 6. Access the Application
-Open your browser and navigate to:
-• Map Dashboard: http://localhost:8000/ (or http://10.156.15.100:8000 on local Wi-Fi)
-• District GeoJSON API: http://localhost:8000/api/districts/geojson/
-• Places GeoJSON API: http://localhost:8000/api/places/geojson/
-• Admin Dashboard: http://localhost:8000/admin/
+---
 
-## REST API Endpoints & Spatial Queries Implemented
-• GET /api/districts/geojson/: Returns all Dublin district boundaries formatted as GeoJSON MultiPolygons.
-• GET /api/places/geojson/: Returns all heritage venues formatted as GeoJSON Points.
-• POST /api/places/radius/ (ST_DWithin & ST_Distance): Accepts target latitude/longitude coordinates and computes all venues located within a 1.5 km radius, annotating exact distance in kilometers.
-• POST /api/places/nearest/ (Distance & Ordering): Returns the 10 closest heritage venues to the provided coordinate ordered by physical proximity.
-• POST /api/places/create/ (ST_Contains): Ingests user-submitted point coordinates, executes a spatial point-in-polygon check (`geometry__contains=point`) to auto-detect the enclosing district, and persists the record into PostGIS.
+## 2. How it works
 
-## License
-This project is developed for educational and assessment purposes under the Web Mapping / Location-Based Services Module.
+One backend, two front ends. The web app and the mobile app both call the same `/api/` on the Django server.
+
+```
+Browser or phone
+      |
+    Caddy      (HTTPS certificate)
+      |
+    nginx      (static files, forwards /api/)
+      |
+    Django     (DRF + GeoDjango)
+      |
+    PostGIS    (spatial database)
+```
+
+| Part | Technology |
+|---|---|
+| Database | PostgreSQL + PostGIS (`kartoza/postgis:16-3.4`) |
+| Backend | Django 5, GeoDjango, Django REST Framework, gunicorn |
+| Web server | nginx |
+| HTTPS | Caddy (free certificate from Let's Encrypt) |
+| Web front end | Leaflet, JavaScript |
+| Mobile front end | Cordova (browser preview) |
+| Run everything | Docker Compose |
+
+The database is on a private Docker network. It has no public port.
+
+---
+
+## 3. Spatial queries (PostGIS)
+
+All spatial work is done in the database, not in Python.
+
+| Feature | GeoDjango / PostGIS | Function in `places/views.py` |
+|---|---|---|
+| Places near a point | `distance_lte` (ST_DWithin) | `places_within_radius` |
+| Places in a drawn shape | `location__within` | `polygon_search` |
+| Places on the screen | `location__within` with a rectangle | `places_in_bbox` |
+| Buffer search | buffer in metres (EPSG:2157), then `within` | `buffer_search` |
+| Overlapping districts | `geometry__intersects` | `intersecting_districts` |
+
+There are GiST spatial indexes on `Place.location` and `District.geometry`.
+
+---
+
+## 4. Login and permissions
+
+- **Web:** session cookie and CSRF token.
+- **Mobile:** API token, sent in the request header.
+- New users can look at the data, but they cannot edit it.
+- Users in the **Editor** group can add, edit, and delete places.
+- The server checks the permission every time. Hiding a button in the browser is not security.
+- `PlaceWriteSerializer` checks all input and rejects unknown fields.
+
+---
+
+## 5. Run on your computer
+
+You need Docker Desktop.
+
+**Step 1.** Make the settings file.
+
+```bash
+cp .env.example .env
+```
+
+Open `.env` and set the database password, `SECRET_KEY`, and your Xweather keys (`XWEATHER_CLIENT_ID`, `XWEATHER_CLIENT_SECRET`). Never commit `.env`.
+
+**Step 2.** Start the containers.
+
+```bash
+docker compose -f compose.deploy.yaml up -d --build
+```
+
+**Step 3.** Set up the database.
+
+```bash
+docker compose -f compose.deploy.yaml exec web python manage.py migrate
+docker compose -f compose.deploy.yaml exec web python manage.py load_dublin_data
+docker compose -f compose.deploy.yaml exec web python manage.py collectstatic --noinput
+docker compose -f compose.deploy.yaml restart nginx
+docker compose -f compose.deploy.yaml exec web python manage.py createsuperuser
+```
+
+**Step 4.** Open http://localhost:8080
+
+### Mobile app (browser preview)
+
+```bash
+docker compose -f compose.cordova.yaml run --rm cordova cordova prepare browser
+docker compose -f compose.cordova.yaml up -d
+```
+
+Open http://localhost:8090
+
+The mobile app is a client. It has no server of its own. It calls the same API as the web app.
+
+---
+
+## 6. Deployment on Azure
+
+The app runs on an Azure Virtual Machine (Ubuntu 24.04, Docker, Docker Compose) in Sweden Central.
+
+- Only ports 80 and 443 are open to the internet (and 22 for SSH).
+- Caddy gets the HTTPS certificate from Let's Encrypt and renews it automatically.
+- Settings for the cloud (`DJANGO_ALLOWED_HOSTS`, `CSRF_TRUSTED_ORIGINS`) are in the `.env` file on the VM.
+
+To update the app:
+
+1. Copy the changed files to the VM.
+2. Run this on the VM:
+
+```bash
+docker compose -f compose.deploy.yaml up -d --build web
+```
+
+To check that it works:
+
+```bash
+curl -s -o /dev/null -w "%{http_code}\n" https://dublin-explorer-d22127032.swedencentral.cloudapp.azure.com/health/ready/
+```
+
+The answer should be `200`.
+
+---
+
+## 7. API (main endpoints)
+
+The app has 20 API endpoints. All routes are in `places/urls.py`.
+
+| Endpoint | What it does |
+|---|---|
+| `GET /api/places/geojson/` | All places as GeoJSON |
+| `GET /api/places/search/` | Search by text |
+| `POST /api/places/within-radius/` | Places inside a radius |
+| `POST /api/places/polygon-search/` | Places inside a drawn polygon |
+| `GET /api/places/<id>/weather/` | Live weather (cached 10 minutes) |
+| `POST /api/places/<id>/reviews/` | Add a review |
+| `POST /api/auth/login/` | Log in and get an API token |
+
+---
+
+## 8. Tests
+
+There are 70 automated tests.
+
+```bash
+docker compose -f compose.deploy.yaml run --rm web python manage.py test places
+```
+
+---
+
+## 9. Project folders
+
+| Folder or file | What is inside |
+|---|---|
+| `dublin_explorer/` | Django settings, main URLs, WSGI |
+| `places/` | Models, views, serializers, validators, tests, data loader |
+| `static/`, `templates/` | Web front end (Leaflet, HTML) |
+| `mobile/` | Cordova mobile app |
+| `nginx/` | nginx settings |
+| `compose.deploy.yaml`, `Dockerfile.deploy` | Docker setup for the full app |
+| `docs/` | Screenshots |

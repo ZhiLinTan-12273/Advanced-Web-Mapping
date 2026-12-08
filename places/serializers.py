@@ -136,17 +136,20 @@ class PlaceWriteSerializer(serializers.ModelSerializer):
                     break
         return super().to_internal_value(data)
 
+    #name cannot be blank, will respone 400 to explain instead of 500
     def validate_name(self, value):
         value = value.strip()
         if not value:
             raise serializers.ValidationError('Name cannot be blank.')
         return value
 
+    # for rating every place between 0 - 5 only
     def validate_rating(self, value):
         if not math.isfinite(value) or not 0 <= value <= 5:
             raise serializers.ValidationError('Rating must be a number between 0 and 5.')
         return value
 
+    # check the lng and lat
     def validate_latitude(self, value):
         if not math.isfinite(value) or not -90 <= value <= 90:
             raise serializers.ValidationError('Latitude must be between -90 and 90.')
@@ -157,6 +160,7 @@ class PlaceWriteSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError('Longitude must be between -180 and 180.')
         return value
 
+    # check is it lat and lng provide together and should be in Dublin
     def validate(self, attrs):
         has_lat, has_lng = 'latitude' in attrs, 'longitude' in attrs
         if has_lat != has_lng:

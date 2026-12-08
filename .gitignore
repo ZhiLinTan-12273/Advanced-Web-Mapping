@@ -11,4 +11,6 @@ static_collected/
 staticfiles/
 *.zip
 allcode.txt
+*.pem
 .vscode/
+~$*

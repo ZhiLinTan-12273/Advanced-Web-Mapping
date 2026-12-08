@@ -10,7 +10,7 @@ A location-based web app for exploring Dublin. It has a map, spatial search with
 - Admin page: `/admin/`
 - Health check: `/health/ready/`
 
-Screenshots of all main features are in [`docs/screenshots.docx`](docs/screenshots.docx).
+Screenshots of all main features are in [`screenshots`](docs(%20screenShort%20)/screenshots.docx)
 
 ---
 
